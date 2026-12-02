@@ -165,6 +165,9 @@ export const api = {
 
   productLogin: (login: string, password: string) =>
     request<TokenResponse>('/auth/product/login', { method: 'POST', body: { login, password } }),
+  reportVersionLaunch: (token: string, body: {
+    device_key: string; platform: string; app_version: string; events: { name: 'version_launch'; started_at: string }[]
+  }) => request<void>('/events', { method: 'POST', token, body }),
   productSummary: (token: string, start: string, end: string) =>
     request<ProductSummary>(`/product/summary?${new URLSearchParams({ start, end })}`, { token }),
   productUsers: (token: string, filters: ProductUserFilters) => {
@@ -174,7 +177,7 @@ export const api = {
     if (filters.q?.trim()) query.set('q', filters.q.trim())
     if (filters.group_id) query.set('group_id', String(filters.group_id))
     if (filters.platform) query.set('platform', filters.platform)
-    for (const key of ['last_seen_from', 'last_seen_to', 'created_from', 'created_to'] as const) {
+    for (const key of ['last_seen_from', 'last_seen_to', 'created_from', 'created_to', 'app_version', 'start', 'end'] as const) {
       if (filters[key]) query.set(key, filters[key]!)
     }
     return request<ProductUsers>(`/product/users?${query}`, { token })

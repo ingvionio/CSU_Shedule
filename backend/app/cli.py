@@ -225,6 +225,9 @@ def parse_args() -> argparse.Namespace:
     sub.add_parser("worker", help="отправлять push и письма из очереди")
     revoke = sub.add_parser("revoke-admin-sessions", help="отозвать все ранее выданные административные JWT")
     revoke.add_argument("--apply", action="store_true", required=True, help="подтвердить отзыв")
+    ota = sub.add_parser("android-ota", help="подготовить, опубликовать или отозвать релиз Android")
+    ota.add_argument("action", choices=["stage", "publish", "revoke"])
+    ota.add_argument("target", help="путь к release.json для stage или версия для publish и revoke")
     return parser.parse_args()
 
 
@@ -261,6 +264,27 @@ async def run_command(args: argparse.Namespace) -> None:
             async with SessionLocal() as session:
                 await revoke_admin_sessions(session)
             print("Административные сессии отозваны. Войдите заново.")
+        elif args.command == "android-ota":
+            from pathlib import Path
+
+            from app.core.config import get_settings
+            from app.services.android_ota import ReleaseStore
+
+            directory = get_settings().android_ota_dir
+            if not directory:
+                sys.exit("Укажите ANDROID_OTA_DIR")
+            store = ReleaseStore(Path(directory))
+            try:
+                if args.action == "stage":
+                    print(f"Релиз подготовлен: {store.stage(Path(args.target))}")
+                elif args.action == "publish":
+                    store.publish(args.target)
+                    print(f"Релиз опубликован: {args.target}")
+                else:
+                    store.revoke(args.target)
+                    print(f"Релиз отозван: {args.target}")
+            except (ValueError, OSError) as error:
+                sys.exit(f"Ошибка каталога OTA: {error}")
     finally:
         await engine.dispose()
 

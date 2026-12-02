@@ -509,6 +509,7 @@ export type ProductSummary = {
   apk_installs: number
   apk_installs_total: number
   by_platform: Record<string, number>
+  by_version: { platform: string; app_version: string; users: number }[]
   features: { name: string; events: number; users: number }[]
   retention: { week: number; eligible: number; returned: number }[]
   groups: { id: number; name: string; course: number; level: 'bachelor' | 'master'; users: number; new: number; active: number }[]
@@ -523,6 +524,7 @@ export type ProductUser = {
   last_seen_at: string | null
   active_days_30: number
   last_platform: string | null
+  versions: { platform: string; app_version: string; observed_at: string }[]
 }
 
 export type ProductUsers = { total: number; items: ProductUser[] }
@@ -535,6 +537,9 @@ export type ProductUserFilters = {
   created_from?: string
   created_to?: string
   platform?: 'web' | 'pwa' | 'apk' | 'unknown' | null
+  app_version?: string
+  start?: string
+  end?: string
   sort: 'last_seen' | 'created' | 'name' | 'group' | 'active_days' | 'platform'
   order: 'asc' | 'desc'
   limit: number

@@ -10,6 +10,8 @@ node_modules/
 
 # Build output
 dist/
+dist-android/
+ota-artifacts/
 dist-ssr/
 build/
 dev-dist/

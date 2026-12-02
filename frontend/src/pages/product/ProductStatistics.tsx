@@ -130,7 +130,7 @@ function Shell({ token, onLogout }: { token: string; onLogout: () => void }) {
       </aside>
       <main className="pl-main">
         {route.tab === 'overview' && <Overview token={token} period={period} onPeriod={setPeriod} onLogout={onLogout} />}
-        {route.tab === 'users' && <UsersPage token={token} onLogout={onLogout} onOpen={(id) => go(`#/users/${id}`)} />}
+        {route.tab === 'users' && <UsersPage token={token} period={period} onPeriod={setPeriod} onLogout={onLogout} onOpen={(id) => go(`#/users/${id}`)} />}
         {route.tab === 'user' && <UserPage token={token} userId={route.id} onLogout={onLogout} onBack={() => go('#/users')} />}
       </main>
     </div>
@@ -402,6 +402,23 @@ function OverviewBody({ data, previous }: { data: ProductSummary; previous: Prod
       </div>
 
       <section className="pl-card">
+        <div className="pl-card-head"><h2>Запущенные версии</h2></div>
+        <div className="pl-scroll">
+          <table className="pl-table">
+            <thead><tr><th>Платформа</th><th>Версия</th><th className="num">Студентов</th></tr></thead>
+            <tbody>
+              {data.by_version.map((row) => (
+                <tr key={`${row.platform}:${row.app_version}`}>
+                  <td>{platformLabel(row.platform)}</td><td>{row.app_version}</td><td className="num">{row.users}</td>
+                </tr>
+              ))}
+              {data.by_version.length === 0 && <tr><td colSpan={3} className="pl-muted">За период нет отметок запуска</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="pl-card">
         <div className="pl-card-head"><h2>Курсы и группы</h2><span className="pl-muted">сколько студентов уже вошли; численность групп приложению неизвестна</span></div>
         <div className="pl-scroll">
           <table className="pl-table">
@@ -451,13 +468,21 @@ function SortHeader({ label, column, filters, onSort, className }: {
   )
 }
 
-function UsersPage({ token, onLogout, onOpen }: { token: string; onLogout: () => void; onOpen: (id: number) => void }) {
+function UsersPage({ token, period, onPeriod, onLogout, onOpen }: {
+  token: string; period: Period; onPeriod: (period: Period) => void; onLogout: () => void; onOpen: (id: number) => void
+}) {
   const [draft, setDraft] = useState<ProductUserFilters>(EMPTY_FILTERS)
   const [filters, setFilters] = useState<ProductUserFilters>(EMPTY_FILTERS)
   const groups = useQuery({ queryKey: ['groups'], queryFn: () => api.groups(), staleTime: 60 * 60 * 1000 })
+  const summary = useQuery({
+    queryKey: ['product-summary', period.start, period.end, token],
+    queryFn: () => api.productSummary(token, period.start, period.end),
+    staleTime: 60 * 1000,
+  })
+  const versions = [...new Set(summary.data?.by_version.map((row) => row.app_version))].sort()
   const users = useQuery({
-    queryKey: ['product-users', filters, token],
-    queryFn: () => api.productUsers(token, filters),
+    queryKey: ['product-users', period.start, period.end, filters, token],
+    queryFn: () => api.productUsers(token, { ...filters, start: period.start, end: period.end }),
     placeholderData: (data) => data,
   })
   useSessionGuard(users.error, onLogout)
@@ -487,6 +512,11 @@ function UsersPage({ token, onLogout, onOpen }: { token: string; onLogout: () =>
           <h1>Пользователи</h1>
           <p>{total} {total === 1 ? 'студент' : 'студентов'} по фильтрам</p>
         </div>
+        <PeriodPicker period={period} onChange={(next) => {
+          setDraft((current) => ({ ...current, app_version: undefined }))
+          setFilters((current) => ({ ...current, app_version: undefined, offset: 0 }))
+          onPeriod(next)
+        }} />
       </header>
       <form className="pl-card pl-filters" onSubmit={apply}>
         <label className="pl-field pl-filter-search">Поиск
@@ -507,6 +537,12 @@ function UsersPage({ token, onLogout, onOpen }: { token: string; onLogout: () =>
             <option value="pwa">{platformLabel('pwa')}</option>
             <option value="apk">{platformLabel('apk')}</option>
             <option value="unknown">{platformLabel('unknown')}</option>
+          </select>
+        </label>
+        <label className="pl-field">Версия за период
+          <select className="pl-input" value={draft.app_version ?? ''} onChange={(event) => set({ app_version: event.target.value })}>
+            <option value="">Все</option>
+            {versions.map((version) => <option key={version} value={version}>{version}</option>)}
           </select>
         </label>
         <div className="pl-field" role="group" aria-labelledby="f-seen">
@@ -542,6 +578,7 @@ function UsersPage({ token, onLogout, onOpen }: { token: string; onLogout: () =>
                   <SortHeader label="Первый вход" column="created" filters={filters} onSort={sortBy} />
                   <SortHeader label="Дней за 30" column="active_days" filters={filters} onSort={sortBy} className="num" />
                   <SortHeader label="Платформа" column="platform" filters={filters} onSort={sortBy} />
+                  <th>Версия и время запуска за период</th>
                 </tr>
               </thead>
               <tbody>
@@ -553,9 +590,14 @@ function UsersPage({ token, onLogout, onOpen }: { token: string; onLogout: () =>
                     <td className="pl-muted pl-nowrap">{formatDateTime(user.created_at)}</td>
                     <td className="num">{user.active_days_30}</td>
                     <td className="pl-muted">{platformLabel(user.last_platform)}</td>
+                    <td className="pl-muted pl-nowrap">
+                      {user.versions.length === 0 ? '—' : user.versions.map((version) => (
+                        <div key={version.platform}>{platformLabel(version.platform)} · {version.app_version} · {formatDateTime(version.observed_at)}</div>
+                      ))}
+                    </td>
                   </tr>
                 ))}
-                {users.data.items.length === 0 && <tr><td colSpan={6} className="pl-muted">Никого не нашли</td></tr>}
+                {users.data.items.length === 0 && <tr><td colSpan={7} className="pl-muted">Никого не нашли</td></tr>}
               </tbody>
             </table>
           </div>

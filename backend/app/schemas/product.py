@@ -4,11 +4,12 @@ from datetime import date, datetime
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 
 class EventIn(BaseModel):
     name: str = Field(max_length=64)
+    started_at: AwareDatetime | None = None
 
 
 class EventsIn(BaseModel):
@@ -67,6 +68,18 @@ class GroupCoverageOut(BaseModel):
     active: int = Field(description="заходили за период")
 
 
+class VersionCountOut(BaseModel):
+    platform: str
+    app_version: str
+    users: int
+
+
+class VersionObservationOut(BaseModel):
+    platform: str
+    app_version: str
+    observed_at: datetime
+
+
 class SummaryOut(BaseModel):
     start_date: date
     end_date: date
@@ -85,6 +98,7 @@ class SummaryOut(BaseModel):
     apk_installs: int
     apk_installs_total: int
     by_platform: dict[str, int] = Field(description="активные за период по последней платформе: web / pwa / apk / unknown")
+    by_version: list[VersionCountOut]
     features: list[FeatureOut]
     retention: list[RetentionOut]
     groups: list[GroupCoverageOut]
@@ -105,6 +119,7 @@ class ProductUserOut(BaseModel):
     last_seen_at: datetime | None
     active_days_30: int
     last_platform: str | None
+    versions: list[VersionObservationOut] = Field(default_factory=list)
 
 
 class ProductUsersOut(BaseModel):

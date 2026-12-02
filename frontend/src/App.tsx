@@ -16,7 +16,9 @@ import { AdminImports } from './pages/admin/AdminImports'
 import { AdminHomeworkEditors } from './pages/admin/AdminHomeworkEditors'
 import { useNavigation } from './navigation'
 import { Capacitor } from '@capacitor/core'
-import { startNativePush } from './api/native-push'
+import { initializeNativePush, startNativePush } from './api/native-push'
+import { confirmNativeLaunch } from './api/native-ota'
+import { markVersionReady, observeVersionForStudent } from './api/version-launch'
 import { ContextHelp } from './ContextHelp'
 import { ThemeSetting } from './ThemeSetting'
 import { Landing } from './pages/Landing'
@@ -79,6 +81,7 @@ export function App() {
   const [now, setNow] = useState(() => new Date())
   const [menuOpen, setMenuOpen] = useState(false)
   const [sessionError, setSessionError] = useState('')
+  const [versionReady, setVersionReady] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   // Статистика ЛК продукта: заход в приложение (запуск или возврат после паузы).
@@ -216,6 +219,30 @@ export function App() {
   useEffect(() => {
     if (Capacitor.isNativePlatform()) startNativePush()
   }, [studentSession?.profile.id])
+
+  useEffect(() => {
+    let active = true
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        void (async () => {
+          if (Capacitor.getPlatform() === 'android') {
+            await initializeNativePush()
+            if (!active) return
+            await confirmNativeLaunch()
+          }
+          if (active) {
+            markVersionReady()
+            setVersionReady(true)
+          }
+        })().catch(() => undefined)
+      })
+    })
+    return () => { active = false; cancelAnimationFrame(frame) }
+  }, [])
+
+  useEffect(() => {
+    if (versionReady) observeVersionForStudent(studentSession?.profile.id)
+  }, [versionReady, studentSession?.profile.id])
 
   // По умолчанию открывается текущая неделя.
   useEffect(() => {

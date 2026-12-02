@@ -22,6 +22,7 @@ LANDING_VIEW = "landing_view"
 LOGIN_CLICK = "login_click"
 LOGIN_SUBMIT = "login_submit"
 APP_OPEN = "app_open"
+VERSION_LAUNCH = "version_launch"
 APK_DOWNLOAD = "apk_download"
 SCHEDULE_DAY_VIEW = "schedule_day_view"
 SCHEDULE_WEEK_VIEW = "schedule_week_view"
@@ -52,6 +53,8 @@ SERVER_EVENTS = frozenset({
 
 PLATFORMS = frozenset({"web", "pwa", "apk"})
 _VERSION = re.compile(r"^[0-9A-Za-z.+_-]{1,32}$")
+BUILD_VERSION_PREFIX = "0.0.0+"
+BUILD_VERSION = re.compile(re.escape(BUILD_VERSION_PREFIX) + r"[0-9a-f]{24}")
 
 
 def normalize_platform(value: str | None) -> str | None:
@@ -103,6 +106,16 @@ def add_event(
     if message_id is not None:
         event.props = {"message_id": message_id}
     db.add(event)
+
+
+async def record_version_launch(
+    db: AsyncSession, *, user_id: int, device_key: str, platform: str, app_version: str, started_at: datetime,
+) -> None:
+    db.add(_event(
+        VERSION_LAUNCH, now=started_at, user_id=user_id, device=device_hash(device_key),
+        platform=platform, app_version=app_version,
+    ))
+    await db.commit()
 
 
 async def accept_client_events(

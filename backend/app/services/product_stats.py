@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Group, Message, ProductEvent, PushSubscription, User
@@ -108,6 +108,40 @@ def _students():
 
 def _in_period(period: Period):
     return (ProductEvent.occurred_at >= period.start_utc, ProductEvent.occurred_at < period.end_utc)
+
+
+def _ranked_versions(period: Period, user_ids: list[int] | None = None):
+    query = select(
+        ProductEvent.user_id, ProductEvent.platform, ProductEvent.app_version, ProductEvent.occurred_at,
+        func.row_number().over(
+            partition_by=(ProductEvent.user_id, ProductEvent.platform),
+            order_by=(ProductEvent.occurred_at.desc(), ProductEvent.id.desc()),
+        ).label("position"),
+    ).where(
+        or_(
+            ProductEvent.name == ev.VERSION_LAUNCH,
+            # Прежний сайт сообщал версию в app_open. Старые APK в разбивку не входят.
+            and_(ProductEvent.name == ev.APP_OPEN, ProductEvent.platform.in_(("web", "pwa")),
+                 ~ProductEvent.app_version.startswith(ev.BUILD_VERSION_PREFIX)),
+        ),
+        ProductEvent.platform.is_not(None),
+        ProductEvent.app_version.is_not(None), *_in_period(period),
+    )
+    if user_ids is not None:
+        query = query.where(ProductEvent.user_id.in_(user_ids))
+    return query.subquery()
+
+
+async def _version_counts(db: AsyncSession, period: Period) -> list[dict]:
+    versions = _ranked_versions(period).c
+    counts = await db.execute(
+        select(versions.platform, versions.app_version, func.count().label("users"))
+        .join(User, User.id == versions.user_id)
+        .where(versions.position == 1, User.role == "student")
+        .group_by(versions.platform, versions.app_version)
+        .order_by(versions.platform, func.count().desc(), versions.app_version)
+    )
+    return [dict(row) for row in counts.mappings()]
 
 
 async def _count(db: AsyncSession, name: str, period: Period) -> int:
@@ -334,6 +368,7 @@ async def summary(db: AsyncSession, start: date | None = None, end: date | None 
         "apk_installs": apk_installs,
         "apk_installs_total": apk_installs_total,
         "by_platform": dict(by_platform),
+        "by_version": await _version_counts(db, period),
         "features": [
             {"name": name, "events": feature_rows.get(name, (0, 0))[0], "users": feature_rows.get(name, (0, 0))[1]}
             for name in FEATURE_EVENTS
@@ -363,6 +398,18 @@ def _last_event_subquery():
         .group_by(ProductEvent.user_id)
         .subquery()
     )
+
+
+async def _attach_versions(db: AsyncSession, rows: list[dict], period: Period) -> None:
+    if not rows:
+        return
+    by_user = {row["id"]: row for row in rows}
+    versions = _ranked_versions(period, list(by_user)).c
+    for user_id, platform, version, moment in await db.execute(
+        select(versions.user_id, versions.platform, versions.app_version, versions.occurred_at)
+        .where(versions.position == 1).order_by(versions.platform)
+    ):
+        by_user[user_id]["versions"].append({"platform": platform, "app_version": version, "observed_at": as_utc(moment)})
 
 
 async def _user_rows(db: AsyncSession, users: list[User], now: datetime) -> list[dict]:
@@ -402,6 +449,7 @@ async def _user_rows(db: AsyncSession, users: list[User], now: datetime) -> list
                 "last_seen_at": seen,
                 "active_days_30": len(days.get(user.id, ())),
                 "last_platform": platforms[user.id][1] if user.id in platforms else None,
+                "versions": [],
             }
         )
     return rows
@@ -417,6 +465,9 @@ async def users(
     created_from: date | None = None,
     created_to: date | None = None,
     platform: str | None = None,
+    app_version: str | None = None,
+    start: date | None = None,
+    end: date | None = None,
     sort: str = "last_seen",
     order: str | None = None,
     limit: int = 50,
@@ -425,6 +476,7 @@ async def users(
 ) -> dict:
     """Студенты с фильтрами по ФИО, группе, дате последнего захода и первого входа (даты по Челябинску)."""
     now = now or datetime.now(timezone.utc)
+    period = resolve_period(start, end, now)
     if sort not in USER_SORTS:
         raise ProductStatsError("неизвестная сортировка", 422)
     if platform is not None and platform not in PLATFORM_FILTERS:
@@ -448,9 +500,14 @@ async def users(
         query = query.where(User.created_at >= local_midnight_utc(created_from))
     if created_to:
         query = query.where(User.created_at < local_midnight_utc(created_to + timedelta(days=1)))
+    if app_version is not None:
+        versions = _ranked_versions(period).c
+        query = query.where(User.id.in_(select(versions.user_id).where(
+            versions.position == 1, versions.app_version == app_version,
+        )))
 
     if sort in COMPUTED_SORTS or platform is not None:
-        return await _users_computed(db, query, platform=platform, sort=sort, order=order, limit=limit, offset=offset, now=now)
+        return await _users_computed(db, query, platform=platform, sort=sort, order=order, limit=limit, offset=offset, now=now, period=period)
 
     total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
     if sort == "group":
@@ -460,11 +517,13 @@ async def users(
     # Пустые значения (нет группы) — всегда в конце; при равенстве — по ФИО.
     ordering = (column.is_(None), direction, User.full_name.asc(), User.id.asc())
     page = list((await db.scalars(query.order_by(*ordering).limit(limit).offset(offset))).unique())
-    return {"total": total, "items": await _user_rows(db, page, now)}
+    rows = await _user_rows(db, page, now)
+    await _attach_versions(db, rows, period)
+    return {"total": total, "items": rows}
 
 
 async def _users_computed(db: AsyncSession, query, *, platform: str | None, sort: str, order: str, limit: int, offset: int,
-                    now: datetime) -> dict:
+                    now: datetime, period: Period) -> dict:
     """Платформа и активные дни считаются по событиям, поэтому фильтр и сортировка по ним — после выборки всех.
 
     При тысячах студентов это несколько запросов на всю выборку — для ЛК приемлемо.
@@ -491,7 +550,9 @@ async def _users_computed(db: AsyncSession, query, *, platform: str | None, sort
         filled = [row for row in rows if sort != "group" or row["group"]]
         filled.sort(key=key, reverse=reverse)
         rows = filled + [row for row in rows if sort == "group" and not row["group"]]
-    return {"total": len(rows), "items": rows[offset:offset + limit]}
+    page = rows[offset:offset + limit]
+    await _attach_versions(db, page, period)
+    return {"total": len(rows), "items": page}
 
 
 async def user_detail(db: AsyncSession, user_id: int, now: datetime | None = None) -> dict:
