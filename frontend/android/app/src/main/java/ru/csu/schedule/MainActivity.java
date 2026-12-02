@@ -13,6 +13,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         SplashScreen splash = SplashScreen.installSplashScreen(this);
+        ColdStartOta.prepare(this);
+        registerPlugin(ColdStartOta.class);
         long deadline = SystemClock.uptimeMillis() + 5000;
         // Между заставкой и готовой страницей WebView может показать белый фон.
         bridgeBuilder.addWebViewListener(new WebViewListener() {

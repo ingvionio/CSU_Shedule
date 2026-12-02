@@ -46,6 +46,7 @@ logs/
 
 # Local data: uploaded Excel files, DB dumps
 uploads/
+android-ota/
 media/
 *.sqlite3
 *.db

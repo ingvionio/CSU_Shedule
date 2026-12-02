@@ -21,8 +21,16 @@ if (Capacitor.getPlatform() === 'android' && window.iitTheme) {
   syncBars()
 }
 
-// Service worker: офлайн-статика и push-уведомления. Новая версия ставится сама.
-registerSW({ immediate: true })
+if (Capacitor.isNativePlatform()) {
+  // Этот путь обходит старый NavigationRoute WebView при установке APK поверх прежнего.
+  if (window.location.pathname === '/downloads/android-start.html') {
+    history.replaceState(history.state, '', '/' + window.location.search + window.location.hash)
+  }
+  void navigator.serviceWorker?.getRegistrations().then((items) => Promise.all(items.map((item) => item.unregister())))
+    .catch(() => undefined)
+} else {
+  registerSW({ immediate: true })
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {

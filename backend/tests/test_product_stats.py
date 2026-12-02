@@ -73,6 +73,60 @@ async def _stored() -> list[ProductEvent]:
         return list(await session.scalars(select(ProductEvent).order_by(ProductEvent.id)))
 
 
+async def test_frontend_versions_count_latest_launch_per_platform(product, product_headers, test_groups):
+    group = test_groups["ТЕСТ ПИ 991"]
+    new_login = (await login_student(product, group, "Студент с несколькими устройствами")).json()
+    legacy_login = (await login_student(product, group, "Студент со старым APK", device="legacy-device-0001")).json()
+    student, legacy = new_login["profile"]["id"], legacy_login["profile"]["id"]
+    first, second = "0.0.0+" + "a" * 24, "0.0.0+" + "b" * 24
+    older, newer = NOW - timedelta(hours=1), NOW
+
+    async def launch(token, platform, version, moment):
+        response = await product.post(
+            "/api/v1/events",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"device_key": DEVICE, "platform": platform, "app_version": version,
+                  "events": [{"name": "version_launch", "started_at": moment.isoformat()}]},
+        )
+        return response.status_code
+
+    token = new_login["access_token"]
+    assert await launch(token, "apk", second, newer) == 204
+    # Старая сборка отчиталась позже, когда появилось подключение.
+    assert await launch(token, "apk", first, older) == 204
+    assert await launch(token, "pwa", first, older.astimezone(timezone(timedelta(hours=5)))) == 204
+    assert await launch(token, "web", first, older - timedelta(days=1)) == 204
+    assert await launch(legacy_login["access_token"], "apk", "0.1.0", newer) == 422
+    async with SessionLocal() as db:
+        db.add_all([
+            ProductEvent(name="app_open", occurred_at=NOW, user_id=legacy, platform="apk", app_version="0.1.0"),
+            ProductEvent(name="app_open", occurred_at=NOW, user_id=legacy, platform="web", app_version="0.1.0"),
+            ProductEvent(name="app_open", occurred_at=NOW, user_id=student, platform="web", app_version=first),
+        ])
+        await db.commit()
+
+    period = {"start": "2026-11-19", "end": "2026-11-19"}
+    summary = await product.get("/api/v1/product/summary", params=period, headers=product_headers)
+    assert summary.json()["by_version"] == [
+        {"platform": "apk", "app_version": second, "users": 1},
+        {"platform": "pwa", "app_version": first, "users": 1},
+        {"platform": "web", "app_version": "0.1.0", "users": 1},
+    ]
+    response = await product.get(
+        "/api/v1/product/users", params={**period, "app_version": second, "limit": 1}, headers=product_headers,
+    )
+    assert response.json()["total"] == 1
+    row, = response.json()["items"]
+    assert row["id"] == student
+    assert [(item["platform"], item["app_version"]) for item in row["versions"]] == [("apk", second), ("pwa", first)]
+    assert datetime.fromisoformat(row["versions"][0]["observed_at"]) == newer
+    assert datetime.fromisoformat(row["versions"][1]["observed_at"]) == older
+    out_of_period = await product.get(
+        "/api/v1/product/users", params={**period, "app_version": "0.0.0+" + "c" * 24}, headers=product_headers,
+    )
+    assert out_of_period.json()["total"] == 0
+
+
 # --- вход в ЛК ---
 
 

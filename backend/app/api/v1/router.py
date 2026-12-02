@@ -1,9 +1,10 @@
 from fastapi import APIRouter
 
-from app.api.v1 import admin, auth, exams, feedback, homework, imports, me, messages, notes, product, public
+from app.api.v1 import admin, android_ota, auth, exams, feedback, homework, imports, me, messages, notes, product, public
 
 api_router = APIRouter()
 api_router.include_router(public.router, tags=["public"])
+api_router.include_router(android_ota.router, tags=["android-ota"])
 api_router.include_router(auth.router, tags=["auth"])
 api_router.include_router(me.router, tags=["student"])
 api_router.include_router(messages.router, tags=["student", "messages"])

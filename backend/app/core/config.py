@@ -62,6 +62,7 @@ class Settings(BaseSettings):
 
     # Путь к JSON сервисного аккаунта Firebase; пусто — FCM выключен.
     fcm_credentials_file: str = ""
+    android_ota_dir: str = ""
 
     # Worker: опрос пустой очереди, размер пачки и параллельность push.
     schedule_change_delay_seconds: int = Field(default=120, ge=0)

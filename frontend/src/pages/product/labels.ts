@@ -9,6 +9,7 @@ export const EVENT_LABELS: Record<string, string> = {
   login_failed_group: 'Неудачный вход: группа не определилась',
   login_failed_other: 'Неудачный вход: Moodle недоступен или ошибка',
   app_open: 'Открыл приложение',
+  version_launch: 'Запустил версию приложения',
   apk_download: 'Скачал APK',
   schedule_day_view: 'Смотрел расписание на день',
   schedule_week_view: 'Смотрел расписание на неделю',
