@@ -48,6 +48,16 @@ const day = { date: '2026-11-16', weekday: 1, is_today: true, lessons: [event] }
 const slots = [{ number: 1, start_time: '08:00', end_time: '09:30' },
   { number: 5, start_time: '15:00', end_time: '16:30' }]
 
+test('student time indicator spans the grid and follows the height of the current row', () => {
+  const props = { days: [day], slots, currentMinutes: 15 * 60 + 45, fullWidthTimeLine: true }
+  const render = (values) => renderToStaticMarkup(React.createElement(components.WeekGrid, values))
+  const html = render(props)
+  assert.match(html, /current-time-track-wide" style="grid-column:1 \/ -1;grid-row:3"/)
+  assert.match(html, /current-time-line" style="top:50%"/)
+  assert.doesNotMatch(render({ ...props, currentMinutes: 17 * 60 }), /current-time-track/)
+  assert.doesNotMatch(render({ ...props, days: [{ ...day, is_today: false }] }), /current-time-track/)
+})
+
 test('day card shows event badge, single time, note, other groups and struck originals', () => {
   const html = renderToStaticMarkup(React.createElement(components.DaySchedule, { day, groupName: 'Своя' }))
   assert.match(html, /schedule-event-exam/)

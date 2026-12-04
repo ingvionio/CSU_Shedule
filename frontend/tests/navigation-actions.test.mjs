@@ -187,11 +187,11 @@ test('certificate history has a badge and the admin card has status and reply co
   assert.match(student, /feedback-certificate-badge">Справка<\/span>/)
 
   const { AdminFeedback } = load('../src/pages/admin/AdminFeedback.tsx', {
-    useState: value => [value === 'unknown' ? 'certificate' : value === null ? item.id : value, () => {}],
+    useState: value => [value === null ? item.id : value, () => {}],
     useEffect() {},
   }, modules)
-  const admin = renderToStaticMarkup(AdminFeedback({ token: '', onUnauthorized() {} }))
-  assert.match(admin, /aria-pressed="true"><span>Справки<\/span>/)
+  const admin = renderToStaticMarkup(AdminFeedback({ token: '', certificates: true, onUnauthorized() {} }))
+  assert.match(admin, /<h1>Заказы справок<\/h1>/)
   assert.match(admin, /ЗАКАЗ СПРАВКИ №17/)
   assert.match(admin, /<dd>Иванов Иван<\/dd>/)
   assert.match(admin, /<dd>ПИ 201<\/dd>/)

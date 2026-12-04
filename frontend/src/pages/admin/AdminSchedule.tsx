@@ -249,10 +249,16 @@ export function AdminSchedule({
 
   const revert = async (lesson: Lesson) => {
     if (!lesson.change || !('override_id' in lesson.change)) return
+    const target = targetMode === 'stream' ? ' для потока' : ''
+    const consequence = lesson.status === 'added'
+      ? 'Добавленное занятие исчезнет из расписания.'
+      : 'Расписание вернётся к исходному варианту.'
+    const question = `Отменить изменение занятия «${lesson.subject}»${target}? ${consequence}`
+    if (!window.confirm(question)) return
     setError('')
     try {
       const result = await remove.mutateAsync({ id: lesson.change.override_id, batch: targetMode === 'stream' })
-      setNotice(`Изменение отменено${result.deleted > 1 ? ` для ${result.deleted} пар потока` : ''}, пара вернулась к постоянному расписанию.`)
+      setNotice(`Изменение отменено${result.deleted > 1 ? ` для ${result.deleted} пар потока` : ''}.`)
       closeDialog()
     } catch (reason) {
       handleError(reason)
@@ -266,18 +272,17 @@ export function AdminSchedule({
   return (
     <section className="admin-schedule">
       <div className="admin-schedule-heading">
-        <div>
-          <span className="eyebrow">АДМИНИСТРИРОВАНИЕ</span>
-          <h1>Расписание</h1>
-          <p className="muted">Выберите группу или поток, затем занятие в календаре.</p>
-        </div>
+        <h1>Расписание</h1>
+        <p className="muted">Выберите группу или поток, затем занятие в календаре.</p>
       </div>
 
       <ContextHelp ids={['schedule-edit', 'schedule-scope']} items={adminHelpItems} label="Как менять расписание" />
 
-      <div className="admin-target-tabs" aria-label="Кого изменить">
+      <div className="admin-controls">
+      <div className="admin-target-tabs" role="group" aria-label="Кого изменить">
         <button
           className={targetMode === 'group' ? 'active' : ''}
+          aria-pressed={targetMode === 'group'}
           onClick={() => {
             setTargetMode('group')
             if (groupId !== null) setTargetGroupIds([groupId])
@@ -285,6 +290,7 @@ export function AdminSchedule({
         >Одна группа</button>
         <button
           className={targetMode === 'stream' ? 'active' : ''}
+          aria-pressed={targetMode === 'stream'}
           onClick={() => setTargetMode('stream')}
         >Поток</button>
       </div>
@@ -315,6 +321,7 @@ export function AdminSchedule({
           ))}
         </fieldset>
       )}
+      </div>
 
       <div className="admin-week-heading">
         <div>
@@ -337,7 +344,7 @@ export function AdminSchedule({
         </div>
       </div>
 
-      {notice && <div className="admin-draft-notice"><CalendarDays size={16} />{notice}</div>}
+      {notice && <div className="admin-draft-notice" role="status"><CalendarDays size={16} />{notice}</div>}
       {showStream && <p className="stream-schedule-caption">Показаны только пары, общие для всех выбранных групп ({requestGroupIds.length})</p>}
       {showStream && streamSchedule.isError && <p className="form-error" role="alert">{streamSchedule.error.message}</p>}
       {schedule
@@ -400,7 +407,7 @@ export function AdminSchedule({
             {selectedLesson && !action && (
               <>
                 {selectedLesson.change && (
-                  <button className="button button-secondary full" disabled={busy} onClick={() => revert(selectedLesson)}>
+                  <button className="button button-secondary danger-action full" disabled={busy} onClick={() => revert(selectedLesson)}>
                     {targetMode === 'stream' ? 'Отменить изменение для потока' : 'Отменить изменение'}
                   </button>
                 )}

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, FileText, RefreshCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { clearAdminSession, readAdminSession, readSelectedGroup, writeAdminSession, writeSelectedGroup } from './api/cache'
 import { ApiError, api } from './api/client'
 import { useCurrentWeek, useGroups, useHomework, useInbox, useMyFeedback, usePersonalNotes, useSchedule, useTimeSlots } from './api/queries'
 import { logoutStudent, useStudentActivity, useStudentSession } from './api/student'
-import { BottomNav, DaySchedule, Header, PersonalNotePreview, WeekGrid, dayNumber, weekRangeLabel } from './ScheduleComponents'
+import { BottomNav, DaySchedule, Header, PersonalNotePreview, dayNumber, weekRangeLabel } from './ScheduleComponents'
+import { StudentWeekGrid } from './StudentWeekGrid'
 import { AdminLogin } from './pages/admin/AdminLogin'
-import { AdminFeedback } from './pages/admin/AdminFeedback'
+import { AdminFeedback, AdminFeedbackRecipients } from './pages/admin/AdminFeedback'
+import { AdminNavigation } from './pages/admin/AdminNavigation'
+import { isAdminSection } from './pages/admin/navigation'
 import { AdminSchedule } from './pages/admin/AdminSchedule'
 import { AdminMessages } from './pages/admin/AdminMessages'
 import { AdminExams } from './pages/admin/AdminExams'
@@ -23,6 +26,7 @@ import { ContextHelp } from './ContextHelp'
 import { ThemeSetting } from './ThemeSetting'
 import { Landing } from './pages/Landing'
 import { Help } from './pages/Help'
+import { SessionSchedule } from './pages/SessionSchedule'
 import { CampusMap } from './pages/CampusMap'
 import { MoodleLogin } from './pages/MoodleLogin'
 import { track, watchAppOpens, type ClientEvent } from './api/analytics'
@@ -42,14 +46,6 @@ const mobileCardsQuery = window.matchMedia('(max-width: 600px)')
 const subscribeMobileCards = (notify: () => void) => {
   mobileCardsQuery.addEventListener('change', notify)
   return () => mobileCardsQuery.removeEventListener('change', notify)
-}
-const ADMIN_SUBTITLES = {
-  schedule: 'Управление расписанием',
-  messages: 'Сообщения студентам',
-  feedback: 'Обращения студентов',
-  homework: 'Редакторы групповой домашки',
-  imports: 'Загрузка расписаний',
-  exams: 'Сессия и пересдачи',
 }
 
 /**
@@ -72,7 +68,9 @@ export function App() {
   const studentSession = useStudentSession()
   const [requestedMessage, setRequestedMessage] = useState(() => messageFromUrl(window.location.href))
   const clearRequestedMessage = useCallback(() => setRequestedMessage(null), [])
-  const [view, setView] = useNavigation(studentSession !== null)
+  const [view, setView, backToSchedule] = useNavigation(studentSession !== null)
+  const adminView = view === 'admin' || isAdminSection(view)
+  const adminSection = isAdminSection(view) ? view : 'admin/schedule'
   const [groupId, setGroupId] = useState<number | null>(() => studentSession ? studentSession.profile.group_id : readSelectedGroup())
   const [adminGroupId, setAdminGroupId] = useState<number | null>(null)
   const [weekNumber, setWeekNumber] = useState<number | null>(null)
@@ -121,7 +119,6 @@ export function App() {
     }
   }, [menuOpen])
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => readAdminSession())
-  const [adminSection, setAdminSection] = useState<'schedule' | 'messages' | 'feedback' | 'homework' | 'imports' | 'exams'>('schedule')
 
   // Выбор группы на экране настройки.
   const [course, setCourse] = useState(1)
@@ -250,10 +247,10 @@ export function App() {
   }, [currentWeek.data, weekNumber])
 
   useEffect(() => {
-    if (view === 'admin' && adminGroupId === null && groups.data?.length) {
+    if (adminView && adminGroupId === null && groups.data?.length) {
       setAdminGroupId(groupId ?? groups.data[0].id)
     }
-  }, [view, adminGroupId, groupId, groups.data])
+  }, [adminView, adminGroupId, groupId, groups.data])
 
   const week = schedule.data?.week
   const days = schedule.data?.days ?? []
@@ -316,6 +313,7 @@ export function App() {
     queryClient.removeQueries({ queryKey: ['homework'] })
     queryClient.removeQueries({ queryKey: ['personal-notes'] })
     queryClient.removeQueries({ queryKey: ['my-feedback'] })
+    queryClient.removeQueries({ queryKey: ['session-schedule'] })
     setGroupId(null)
     setRequestedMessage(null)
     setView('landing', true)
@@ -421,44 +419,53 @@ export function App() {
   }
 
   const publicView = view === 'landing' || view === 'help'
-  const needsLogin = !studentSession && view !== 'admin' && !publicView
+  const needsLogin = !studentSession && !adminView && !publicView
   const certificateMode = view === 'feedback/certificate'
   const feedbackView = view === 'feedback' || certificateMode
+  const unread = inbox.data?.unread_count ?? 0
+  const openMessages = () => nav('messages')
 
   return (
     <>
-      <CampusMap active={view === 'map' && !needsLogin} onBack={() => nav(mapReturnView.current)} />
-      <div className={`app-shell ${view === 'landing' ? 'landing-shell' : ''}`} hidden={view === 'map' && !needsLogin}>
+      <CampusMap active={view === 'map' && !needsLogin} onBack={() => nav(mapReturnView.current)}
+        onMessages={openMessages} unread={unread} />
+      <div className={`app-shell ${view === 'landing' ? 'landing-shell' : ''}${adminView ? ' admin-shell' : ''}`} hidden={view === 'map' && !needsLogin}>
         <Header
           title={
             view === 'landing' ? 'Расписание ИИТ' : view === 'help' ? 'Помощь' : view === 'group'
               ? studentSession
                 ? 'Профиль студента'
                 : 'Выберите группу'
-              : view === 'admin'
-                ? 'Администрирование'
+              : adminView
+                ? 'Кабинет методиста'
                 : feedbackView && studentSession
-                  ? 'Обращения'
+                  ? 'Обращения и справки'
                   : view === 'messages'
                     ? 'Сообщения'
                     : !studentSession
                       ? 'Авторизация'
-                      : 'Расписание'
+                      : view === 'session' ? 'Сессия' : 'Расписание'
           }
           subtitle={
             view === 'landing' || view === 'help' ? 'Институт информационных технологий · ЧелГУ' : view === 'group'
               ? studentSession
                 ? 'Данные авторизации Moodle'
                 : 'Группа сохранится на этом устройстве'
-              : view === 'admin'
-                ? ADMIN_SUBTITLES[adminSection]
+              : adminView
+                ? 'Институт ИТ · ЧелГУ'
                 : needsLogin
                   ? 'Институт ИТ ЧелГУ · Вход через Moodle'
                   : `Институт ИТ · ${selectedGroup?.name ?? studentSession?.profile.group_name ?? 'ЧелГУ'}`
           }
-          onBack={view === 'help' || view === 'login' || (view === 'group' && groupId !== null) ? () => nav(studentSession ? 'day' : 'landing') : undefined}
+          onBack={
+            studentSession && (view === 'messages' || view === 'session') ? backToSchedule
+              : view === 'help' || view === 'login' || (view === 'group' && groupId !== null)
+                ? () => nav(studentSession ? 'day' : 'landing') : undefined
+          }
           onHome={() => nav(studentSession ? 'day' : 'landing')}
           accountAction={!studentSession && publicView ? { label: 'Войти', onClick: () => nav('login') } : undefined}
+          notificationAction={studentSession && !adminView && view !== 'messages'
+            ? { unread, onClick: openMessages } : undefined}
           onMenu={() => setMenuOpen((open) => !open)}
         />
         {menuOpen && (
@@ -488,8 +495,8 @@ export function App() {
             <MoodleLogin onLogin={handleMoodleLogin} onGoToAdmin={() => nav('admin')} />
           ) : (
             <>
-              {(view === 'day' || view === 'week' || view === 'admin') && groups.isLoading && !groups.data && <div className="state-note">Загружаем расписание…</div>}
-              {(view === 'day' || view === 'week' || view === 'admin') && groups.isError && !groups.data && (
+              {(view === 'day' || view === 'week' || (adminView && adminSession)) && groups.isLoading && !groups.data && <div className="state-note">Загружаем расписание…</div>}
+              {(view === 'day' || view === 'week' || (adminView && adminSession)) && groups.isError && !groups.data && (
                 <div className="state-note error-note">
                   <span>{(groups.error as Error).message}</span>
                   <button className="button button-secondary" onClick={() => groups.refetch()}>
@@ -612,13 +619,15 @@ export function App() {
                 <StudentMessages requestedId={requestedMessage} onRequestHandled={clearRequestedMessage} />
               )}
 
+              {view === 'session' && <SessionSchedule groupName={studentSession?.profile.group_name ?? undefined} />}
+
               {groupId === null && (view === 'day' || view === 'week') && !groups.isLoading && !groups.isError && (
                 <div className="state-note">Ваша группа определяется через Moodle…</div>
               )}
 
               {groupId !== null && (view === 'day' || view === 'week') && (
                 <>
-                  <section className="schedule-intro">
+                  <section className={`schedule-intro${view === 'week' ? ' schedule-intro-week' : ''}`}>
                     <div className="week-line">
                       <div>
                         <span className="eyebrow">{week ? weekRangeLabel(week.start_date, week.end_date) : ' '}</span>
@@ -657,7 +666,18 @@ export function App() {
                     </div>
                   </section>
 
-                  <ContextHelp ids={['views', 'parity', 'changes']} label="Как читать расписание" />
+                  <div className="schedule-quick-actions" role="group" aria-label="Быстрые действия">
+                    <button type="button" className="button button-primary" onClick={() => nav('session')}>
+                      <CalendarDays size={18} aria-hidden="true" />Сессия
+                    </button>
+                    <button type="button" className="button button-secondary" onClick={() => nav('feedback/certificate')}>
+                      <FileText size={18} aria-hidden="true" />Заказать справку
+                    </button>
+                  </div>
+
+                  {(view === 'day' || !schedule.data) && (
+                    <ContextHelp ids={['views', 'parity', 'changes']} label="Как читать расписание" />
+                  )}
 
                   {schedule.isError && (
                     <div className="state-note error-note">
@@ -673,7 +693,7 @@ export function App() {
                   {/* key={view}: при смене режима содержимое мягко проявляется заново. */}
                   {schedule.data && (<div className="view-pane" key={view}>
                     {view === 'week' ? (
-                      <WeekGrid
+                      <StudentWeekGrid
                         groupName={schedule.data.group.name}
                         days={days}
                         slots={timeSlots.data ?? []}
@@ -789,95 +809,52 @@ export function App() {
                 </>
               )}
 
-              {view === 'admin' && !adminSession && <AdminLogin onLogin={loginAdmin} />}
+              {adminView && !adminSession && <AdminLogin onLogin={loginAdmin} />}
 
-              {view === 'admin' && adminSession && (
-                <div className="admin-target-tabs admin-sections" aria-label="Раздел админки">
-                  <button
-                    className={adminSection === 'schedule' ? 'active' : ''}
-                    onClick={() => setAdminSection('schedule')}
-                  >
-                    Расписание
-                  </button>
-                  <button className={adminSection === 'exams' ? 'active' : ''} onClick={() => setAdminSection('exams')}>Сессия</button>
-                  <button
-                    className={adminSection === 'imports' ? 'active' : ''}
-                    onClick={() => setAdminSection('imports')}
-                  >
-                    Загрузка
-                  </button>
-                  <button
-                    className={adminSection === 'messages' ? 'active' : ''}
-                    onClick={() => setAdminSection('messages')}
-                  >
-                    Сообщения
-                  </button>
-                  <button
-                    className={adminSection === 'feedback' ? 'active' : ''}
-                    onClick={() => setAdminSection('feedback')}
-                  >
-                    Обращения
-                  </button>
-                  <button
-                    className={adminSection === 'homework' ? 'active' : ''}
-                    onClick={() => setAdminSection('homework')}
-                  >
-                    Домашка
-                  </button>
+              {adminView && adminSession && (
+                <div className="admin-workspace">
+                  <AdminNavigation section={adminSection} onNavigate={nav} />
+                  <div className="admin-panel">
+                    {adminSection === 'admin/exams' && (
+                      <AdminExams token={adminSession.token} groups={groups.data ?? []} onUnauthorized={logoutAdmin} />
+                    )}
+                    {adminSection === 'admin/imports' && (
+                      <AdminImports token={adminSession.token} onUnauthorized={logoutAdmin} />
+                    )}
+                    {(adminSection === 'admin/messages' || adminSection === 'admin/messages/new') && (
+                      <AdminMessages token={adminSession.token} groups={groups.data ?? []} onUnauthorized={logoutAdmin}
+                        composing={adminSection === 'admin/messages/new'}
+                        onCompose={() => nav('admin/messages/new')} onHistory={() => nav('admin/messages')} />
+                    )}
+                    {(adminSection === 'admin/feedback' || adminSection === 'admin/feedback/certificates') && (
+                      <AdminFeedback key={adminSection} token={adminSession.token} onUnauthorized={logoutAdmin}
+                        certificates={adminSection === 'admin/feedback/certificates'} />
+                    )}
+                    {adminSection === 'admin/feedback/recipients' && (
+                      <AdminFeedbackRecipients token={adminSession.token} onUnauthorized={logoutAdmin} />
+                    )}
+                    {adminSection === 'admin/homework' && (
+                      <AdminHomeworkEditors token={adminSession.token} groups={groups.data ?? []}
+                        groupId={adminGroupId} onGroupChange={setAdminGroupId} onUnauthorized={logoutAdmin} />
+                    )}
+                    {adminSection === 'admin/schedule' && (
+                      <AdminSchedule groups={groups.data ?? []} groupId={adminGroupId} schedule={adminSchedule.data}
+                        weekNumber={weekNumber} days={adminDays} slots={timeSlots.data ?? []} currentMinutes={currentMinutes}
+                        token={adminSession.token} onGroupChange={setAdminGroupId} onWeekMove={moveAdminWeek}
+                        onUnauthorized={logoutAdmin} />
+                    )}
+                  </div>
                 </div>
-              )}
-
-              {view === 'admin' && adminSession && adminSection === 'exams' && (
-                <AdminExams token={adminSession.token} groups={groups.data ?? []} onUnauthorized={logoutAdmin} />
-              )}
-
-              {view === 'admin' && adminSession && adminSection === 'imports' && (
-                <AdminImports token={adminSession.token} onUnauthorized={logoutAdmin} />
-              )}
-
-              {view === 'admin' && adminSession && adminSection === 'messages' && (
-                <AdminMessages token={adminSession.token} groups={groups.data ?? []} onUnauthorized={logoutAdmin} />
-              )}
-
-              {view === 'admin' && adminSession && adminSection === 'feedback' && (
-                <AdminFeedback token={adminSession.token} onUnauthorized={logoutAdmin} />
-              )}
-
-              {view === 'admin' && adminSession && adminSection === 'homework' && (
-                <AdminHomeworkEditors
-                  token={adminSession.token}
-                  groups={groups.data ?? []}
-                  groupId={adminGroupId}
-                  onGroupChange={setAdminGroupId}
-                />
-              )}
-
-              {view === 'admin' && adminSession && adminSection === 'schedule' && (
-                <AdminSchedule
-                  groups={groups.data ?? []}
-                  groupId={adminGroupId}
-                  schedule={adminSchedule.data}
-                  weekNumber={weekNumber}
-                  days={adminDays}
-                  slots={timeSlots.data ?? []}
-                  currentMinutes={currentMinutes}
-                  token={adminSession.token}
-                  onGroupChange={setAdminGroupId}
-                  onWeekMove={moveAdminWeek}
-                  onUnauthorized={logoutAdmin}
-                />
               )}
             </>
           )}
         </main>
 
-        {studentSession && view !== 'admin' && view !== 'landing' && (
+        {studentSession && !adminView && view !== 'landing' && (
           <BottomNav
             view={feedbackView ? 'feedback' : view}
             onNavigate={nav}
-            unread={inbox.data?.unread_count ?? 0}
             feedbackUnread={feedbackUpdates.size}
-            hasSession={Boolean(studentSession)}
           />
         )}
         {noteSelection && studentSession && (

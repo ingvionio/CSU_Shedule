@@ -1,7 +1,7 @@
 import { ContextHelp } from '../../ContextHelp'
 import { adminHelpItems } from './helpContent'
 import { useEffect, useRef, useState } from 'react'
-import { Mail, Paperclip, RefreshCw, Send, X } from 'lucide-react'
+import { Paperclip, RefreshCw, Send, X } from 'lucide-react'
 
 import { ApiError, api } from '../../api/client'
 import { useAdminFeedback, useFeedbackFolders, useFeedbackMutations, useFeedbackRecipients } from '../../api/queries'
@@ -16,7 +16,6 @@ const MAX_TOTAL_BYTES = 20 * 1024 * 1024
 const FILE_TYPES = '.pdf,.jpg,.jpeg,.png,.heic,.doc,.docx,.odt,.rtf'
 
 const QUESTION_FOLDERS: QuestionKind[] = ['unknown', 'methodist', 'deanery', 'dev']
-const FOLDERS: FeedbackKind[] = [...QUESTION_FOLDERS, 'certificate']
 const PAGE_SIZE = 50
 const STATUS_FILTERS: { value: FeedbackStatus | ''; label: string }[] = [
   { value: '', label: 'Все' },
@@ -30,13 +29,14 @@ type AdminFeedbackProps = {
   token: string
   /** Токен истёк или недействителен — нужно войти заново. */
   onUnauthorized: () => void
+  certificates?: boolean
 }
 
-export function AdminFeedback({ token, onUnauthorized }: AdminFeedbackProps) {
-  const [kind, setKind] = useState<FeedbackKind>(FOLDERS[0])
+export function AdminFeedback({ token, onUnauthorized, certificates = false }: AdminFeedbackProps) {
+  const [questionKind, setQuestionKind] = useState(QUESTION_FOLDERS[0])
+  const kind = certificates ? 'certificate' : questionKind
   const [status, setStatus] = useState<FeedbackStatus | ''>('')
   const [openId, setOpenId] = useState<number | null>(null)
-  const [showRecipients, setShowRecipients] = useState(false)
   const [pageCursors, setPageCursors] = useState<number[]>([])
 
   const folders = useFeedbackFolders(token)
@@ -54,35 +54,35 @@ export function AdminFeedback({ token, onUnauthorized }: AdminFeedbackProps) {
   return (
     <section className="admin-schedule">
       <div className="admin-schedule-heading">
-        <span className="eyebrow">АДМИНИСТРИРОВАНИЕ</span>
-        <h1>Обращения</h1>
-        <p className="muted">Вопросы, предложения и заказы справок. Ответ студент увидит в приложении.</p>
+        <h1>{certificates ? 'Заказы справок' : 'Обращения студентов'}</h1>
       </div>
 
-      <ContextHelp ids={['feedback-reply', 'feedback-organize', 'feedback-certificates']} items={adminHelpItems} label="Как работать с обращениями" />
+      <ContextHelp ids={certificates ? ['feedback-certificates'] : ['feedback-reply', 'feedback-organize']}
+        items={adminHelpItems} label={certificates ? 'Как обработать заказ' : 'Как работать с обращениями'} />
 
-      <div className="feedback-folders" aria-label="Папки">
-        {FOLDERS.map((folder) => {
+      {!certificates && <div className="feedback-folders" aria-label="Папки">
+        {QUESTION_FOLDERS.map((folder) => {
           const count = countOf(folder)
           return (
             <button
               key={folder}
               className={kind === folder ? 'active' : ''}
               aria-pressed={kind === folder}
-              onClick={() => { setKind(folder); setOpenId(null); setPageCursors([]) }}
+              onClick={() => { setQuestionKind(folder); setOpenId(null); setPageCursors([]) }}
             >
               <span>{KIND_TITLES[folder]}</span>
               {count?.new ? <b className="feedback-count">{count.new}</b> : <small>{count?.total ?? ''}</small>}
             </button>
           )
         })}
-      </div>
+      </div>}
 
-      <div className="feedback-filters">
+      <div className="feedback-filters" role="group" aria-label="Статус">
         {STATUS_FILTERS.map((filter) => (
           <button
             key={filter.value}
             className={`choice ${status === filter.value ? 'selected' : ''}`}
+            aria-pressed={status === filter.value}
           onClick={() => { setStatus(filter.value); setOpenId(null); setPageCursors([]) }}
           >{filter.label}</button>
         ))}
@@ -94,8 +94,10 @@ export function AdminFeedback({ token, onUnauthorized }: AdminFeedbackProps) {
           <button className="button button-secondary" onClick={() => list.refetch()}><RefreshCw size={16} />Повторить</button>
         </div>
       )}
-      {list.isLoading && <div className="state-note">Загружаем обращения…</div>}
-      {list.data && !list.data.length && <div className="empty-day">В этой папке пока пусто.</div>}
+      {list.isLoading && <div className="state-note" role="status">Загружаем {certificates ? 'заказы справок' : 'обращения'}…</div>}
+      {list.data && !list.data.length && <div className="empty-day">
+        {certificates ? 'Нет заказов справок с выбранным статусом.' : 'Нет обращений в выбранной папке и статусе.'}
+      </div>}
 
       <div className="feedback-list">
         {items?.map((item) => (
@@ -124,11 +126,6 @@ export function AdminFeedback({ token, onUnauthorized }: AdminFeedbackProps) {
             onClick={() => { if (nextCursor !== undefined) setPageCursors((previous) => [...previous, nextCursor]); setOpenId(null) }}>Далее</button>
         </div>
       )}
-
-      <button className="quiet-link" onClick={() => setShowRecipients((value) => !value)}>
-        <Mail size={14} />{showRecipients ? 'Скрыть адресатов' : 'Адресаты и почта'}
-      </button>
-      {showRecipients && <RecipientsEditor token={token} />}
 
       {opened && <FeedbackDialog item={opened} token={token} onClose={() => setOpenId(null)} onUnauthorized={onUnauthorized} />}
     </section>
@@ -317,17 +314,26 @@ function FeedbackDialog({
   )
 }
 
-function RecipientsEditor({ token }: { token: string }) {
+export function AdminFeedbackRecipients({ token, onUnauthorized }: AdminFeedbackProps) {
   const recipients = useFeedbackRecipients(token)
-
-  if (recipients.isLoading) return <div className="state-note">Загружаем адресатов…</div>
-  if (recipients.isError) return <p className="form-error">{(recipients.error as Error).message}</p>
+  useEffect(() => {
+    if (recipients.error instanceof ApiError && recipients.error.status === 401) onUnauthorized()
+  }, [recipients.error, onUnauthorized])
 
   return (
-    <div className="feedback-recipients">
+    <section className="admin-schedule">
+      <div className="admin-schedule-heading"><h1>Настройки адресатов</h1></div>
       <p className="muted">Обращения и заказы справок дублируются на эти адреса. Несколько адресов — через запятую.</p>
-      {recipients.data?.map((recipient) => <RecipientRow key={recipient.id} recipient={recipient} token={token} />)}
-    </div>
+      {recipients.isLoading && <div className="state-note" role="status">Загружаем адресатов…</div>}
+      {recipients.isError && <div className="state-note error-note" role="alert">
+        <span>{recipients.error.message}</span>
+        <button className="button button-secondary" onClick={() => recipients.refetch()}>Повторить</button>
+      </div>}
+      {recipients.data?.length === 0 && <p className="empty-day">Адресатов пока нет.</p>}
+      {recipients.data && recipients.data.length > 0 && <div className="feedback-recipients">
+        {recipients.data.map((recipient) => <RecipientRow key={recipient.id} recipient={recipient} token={token} />)}
+      </div>}
+    </section>
   )
 }
 
@@ -370,7 +376,8 @@ function RecipientRow({ recipient, token }: { recipient: FeedbackRecipient; toke
       <div className="recipient-edit">
         <input
           className="text-field"
-          placeholder="Без почты — только в админке"
+          aria-label={`Почта: ${recipient.title}`}
+          placeholder="Адреса электронной почты"
           value={emails}
           onChange={(event) => setEmails(event.target.value)}
         />
@@ -378,7 +385,7 @@ function RecipientRow({ recipient, token }: { recipient: FeedbackRecipient; toke
           Сохранить
         </button>
       </div>
-      {message && <small className={failed ? 'recipient-error' : 'recipient-saved'}>{message}</small>}
+      {message && <small className={failed ? 'recipient-error' : 'recipient-saved'} role={failed ? 'alert' : 'status'}>{message}</small>}
     </div>
   )
 }

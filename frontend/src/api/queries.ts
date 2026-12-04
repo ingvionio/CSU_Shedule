@@ -287,6 +287,18 @@ export function useInboxMutations() {
   return { open, acknowledge }
 }
 
+export function useSessionSchedule() {
+  const session = useStudentSession()
+  return useQuery({
+    queryKey: ['session-schedule', session?.profile.id, session?.profile.group_id],
+    queryFn: () => asStudent(api.sessionSchedule),
+    enabled: session !== null,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchInterval: 60 * 1000,
+  })
+}
+
 export function useHomework(enabled: boolean, start?: string, end?: string) {
   const session = useStudentSession()
   return useQuery({
@@ -404,6 +416,7 @@ export function useExamMutations(token: string) {
   const client = useQueryClient()
   const refresh = () => Promise.all([
     client.invalidateQueries({ queryKey: ['schedule'] }),
+    client.invalidateQueries({ queryKey: ['session-schedule'] }),
     client.invalidateQueries({ queryKey: ['current-week'] }),
     client.invalidateQueries({ queryKey: ['admin-exams'] }),
     client.invalidateQueries({ queryKey: ['exam-imports'] }),

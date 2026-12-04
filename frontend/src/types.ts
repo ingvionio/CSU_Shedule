@@ -1,5 +1,7 @@
 /** Основные экраны приложения. */
-export type View = 'group' | 'day' | 'week' | 'messages' | 'feedback' | 'feedback/certificate' | 'admin' | 'map' | 'landing' | 'login' | 'help'
+import type { AdminSection } from './pages/admin/navigation'
+
+export type View = 'group' | 'day' | 'week' | 'session' | 'messages' | 'feedback' | 'feedback/certificate' | 'admin' | 'map' | 'landing' | 'login' | 'help' | AdminSection
 
 export type {
   AdminFeedback,

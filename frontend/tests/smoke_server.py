@@ -3,11 +3,13 @@ Run after npm run build: python tests/smoke_server.py.
 Student login: fixture / fixture; admin login: admin / fixture.
 This server deliberately uses mock data and binds only to 127.0.0.1:4175.
 """
+from datetime import date
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from os import environ
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 import json
+from itertools import groupby
 
 DIST = Path(__file__).resolve().parents[1] / 'dist'
 ACTIVE_DIST = Path(environ['SMOKE_PREVIOUS_DIST']).resolve() if environ.get('SMOKE_PREVIOUS_DIST') else DIST
@@ -47,14 +49,44 @@ NOTES = [{'id': 1, 'occurrence_key': 'fixture-note', 'group_id': 1, 'lesson_date
 FEEDBACK = [{'id': 1, 'kind': 'certificate', 'kind_title': 'Справка об обучении', 'text': 'Справка для учебной практики.',
              'purpose': 'Для учебной практики', 'copies': 2, 'status': 'answered', 'created_at': STAMP,
              'replies': [{'id': 1, 'author_kind': 'staff', 'author_title': 'Деканат', 'text': 'Справка готова.', 'created_at': STAMP}]}]
+QUESTION = {'id': 3, 'kind': 'unknown', 'kind_title': 'Не распределено', 'text': 'К кому обратиться по поводу практики?',
+            'status': 'new', 'created_at': STAMP, 'replies': []}
 EXAMS = [{'id': 1, 'semester_id': 1, 'kind': 'session', 'event_type': 'exam', 'date': DATE, 'start_time': '17:30',
           'subject': 'Дискретная математика', 'teacher': LESSON['teacher'], 'room': '331', 'note': 'Возьмите зачётную книжку.',
           'original': {'room': '329'}, 'groups': [GROUP], 'cancelled': False, 'source': 'manual', 'import_id': None,
           'created_at': STAMP, 'updated_at': STAMP}]
+EXAMS.extend([
+    {**EXAMS[0], 'id': 2, 'date': '2026-11-16', 'subject': 'Консультация по алгоритмам',
+     'start_time': '10:40', 'event_type': 'consultation', 'note': None, 'original': None},
+    {**EXAMS[0], 'id': 3, 'date': '2026-11-22', 'subject': 'Теория вероятностей',
+     'kind': 'retake', 'start_time': None, 'event_type': None, 'note': None, 'original': None},
+])
+INITIAL_EXAM = dict(EXAMS[0])
+INITIAL_MESSAGE = dict(MESSAGE)
+ADMIN_MESSAGE = {**MESSAGE, 'target': {'type': 'group', 'group_ids': [1]}, 'target_title': GROUP['name'],
+                 'created_by': 'Методист', 'last_reminded_at': None, 'recipients_total': 1, 'read_count': 1,
+                 'acknowledged_count': 0, 'push': {'configured': False, 'total': 0, 'sent': 0, 'pending': 0, 'failed': 0}}
 PRODUCT_USER = {'id': 1, 'full_name': PROFILE['full_name'], 'group': GROUP, 'created_at': STAMP,
-                'last_seen_at': STAMP, 'active_days_30': 5, 'last_platform': 'web'}
+                'last_seen_at': STAMP, 'active_days_30': 5, 'last_platform': 'web', 'versions': []}
 STUDENT_TOKEN = {'access_token': 'test-only-token', 'token_type': 'bearer', 'expires_at': '2099-01-01T00:00:00Z', 'profile': PROFILE}
 ADMIN_TOKEN = {'access_token': 'test-only-admin-token', 'token_type': 'bearer', 'expires_at': '2099-01-01T00:00:00Z'}
+
+def session_schedule():
+    return [
+        {'date': day, 'lessons': [
+            {**LESSONS[-1], **{field: event[field] for field in ('start_time', 'subject', 'teacher', 'room')},
+             'id': f"e-{event['id']}", 'slot': None, 'subgroup': None,
+             'type': TYPE_BY_CODE['retake' if event['kind'] == 'retake' else event['event_type']],
+             'status': 'cancelled' if event['cancelled'] else 'changed' if event['original'] else 'regular',
+             'change': {'original': event['original']} if event['original'] and not event['cancelled'] else None,
+             'event': {'kind': event['kind'], 'note': event['note'], 'groups': [GROUP['name']]}}
+            for event in events
+        ], 'weekday': date.fromisoformat(day).isoweekday(), 'is_today': day == DATE}
+        for day, events in groupby(EXAMS, key=lambda event: event['date'])
+    ]
+
+TYPE_BY_CODE = {code: {'code': code, 'name': name}
+                for code, name in [('exam', 'Экзамен'), ('consultation', 'Консультация'), ('retake', 'Пересдача')]}
 
 def product_summary(query):
     start, end = (parse_qs(query)[key][0] for key in ('start', 'end'))
@@ -64,7 +96,7 @@ def product_summary(query):
         'funnel': {'landing_view': 32, 'login_click': 23, 'login_submit': 20, 'login_success': 18,
                    'login_any': 18, 'login_without_landing': 2},
         'login_failures': {'auth': 2, 'group': 0, 'other': 0}, 'apk_downloads': 8, 'apk_installs': 6, 'apk_installs_total': 9,
-        'by_platform': {'web': 10, 'apk': 6, 'pwa': 2}, 'features': [{'name': 'schedule_view', 'events': 42, 'users': 18}],
+        'by_platform': {'web': 10, 'apk': 6, 'pwa': 2}, 'by_version': [], 'features': [{'name': 'schedule_view', 'events': 42, 'users': 18}],
         'retention': [{'week': 1, 'eligible': 16, 'returned': 11}], 'groups': [{**GROUP, 'users': 32, 'new': 4, 'active': 18}],
         'daily': [{'date': date, 'dau': count, 'new_users': 2, 'landing_devices': 16, 'login_success': 9}
                   for date, count in ((start, 6), (end, 8))],
@@ -114,17 +146,24 @@ class Handler(SimpleHTTPRequestHandler):
             '/groups/1/schedule': SCHEDULE, '/admin/stream-schedule': SCHEDULE,
             '/me': {**PROFILE, 'unread_count': int(MESSAGE['is_unread'])},
             '/me/messages': {'unread_count': int(MESSAGE['is_unread']), 'messages': [MESSAGE]},
+            '/me/session-schedule': session_schedule(),
             '/me/homework': {'can_edit': False, 'items': [HOMEWORK]}, '/me/notes': NOTES,
             '/push/config': {'public_key': None, 'fcm': False}, '/feedback/mine': FEEDBACK,
             '/lesson-types': [LESSON['type']], '/directions': [],
             '/admin/catalog': {'subjects': [LESSON['subject']], 'teachers': [LESSON['teacher']], 'rooms': [LESSON['room']]},
             '/admin/exams': EXAMS, '/admin/exams/imports': [], '/admin/imports': [],
-            '/admin/messages': [],
+            '/admin/messages': [ADMIN_MESSAGE],
+            '/admin/messages/12': {**ADMIN_MESSAGE, 'recipients': [{'user_id': 1, 'full_name': PROFILE['full_name'],
+                'group_name': GROUP['name'], 'read_at': STAMP, 'acknowledged_at': None, 'reminded_at': None}]},
             '/admin/feedback': [{**item, 'recipient_title': 'Деканат', 'group_id': 1, 'group_name': GROUP['name'],
                                  'author_name': PROFILE['full_name'], 'contact': None, 'contact_is_email': False,
-                                 'admin_note': None} for item in FEEDBACK],
-            '/admin/feedback/folders': [{'kind': 'certificate', 'title': 'Справки', 'total': len(FEEDBACK), 'new': 0}],
-            '/admin/feedback/recipients': [], '/admin/groups/1/editors': [], '/admin/users': [],
+                                 'admin_note': None} for item in [*FEEDBACK, QUESTION]
+                                if item['kind'] == parse_qs(url.query).get('kind', [''])[0]],
+            '/admin/feedback/folders': [{'kind': 'certificate', 'title': 'Справки', 'total': len(FEEDBACK), 'new': len(FEEDBACK) - 1},
+                                        {'kind': 'unknown', 'title': 'Не распределено', 'total': 1, 'new': 1}],
+            '/admin/feedback/recipients': [{'id': 1, 'kind': 'methodist', 'title': 'Методист',
+                                            'emails': ['fixture@example.invalid'], 'is_active': True}],
+            '/admin/groups/1/editors': [], '/admin/users': [],
             '/product/users': {'total': 1, 'items': [PRODUCT_USER]},
             '/product/users/1': {'user': PRODUCT_USER, 'counts': {'schedule_view': 7}, 'push_enabled': True},
             '/product/users/1/events': {'items': [{'id': 1, 'occurred_at': STAMP, 'name': 'schedule_view', 'platform': 'web',
@@ -134,6 +173,13 @@ class Handler(SimpleHTTPRequestHandler):
             MESSAGE['read_at'] = '2026-11-09T10:00:00Z'
             return self.respond(MESSAGE)
         self.respond(payloads.get(path, {'detail': 'Unknown fixture endpoint'}), 200 if path in payloads else 404)
+
+    def do_PATCH(self):
+        if self.path == '/api/v1/admin/exams/1':
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            EXAMS[0] = {**EXAMS[0], 'room': body['room'], 'original': {'room': INITIAL_EXAM['room']}}
+            return self.respond(EXAMS[0])
+        self.respond({'detail': 'Unknown fixture endpoint'}, 404)
 
     def do_POST(self):
         global ACTIVE_DIST, WORKER_REVISION
@@ -146,6 +192,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond({'status': 'ok'})
         if path == '/__fixture/revise-worker' and environ.get('SMOKE_PREVIOUS_DIST'):
             WORKER_REVISION += 1
+            return self.respond({'status': 'ok'})
+        if path == '/__fixture/reset':
+            MESSAGE.update(INITIAL_MESSAGE)
+            EXAMS[0] = dict(INITIAL_EXAM)
+            del FEEDBACK[1:]
             return self.respond({'status': 'ok'})
         if path in ('/auth/admin/login', '/auth/product/login'):
             if body.get('login') != 'admin' or body.get('password') != 'fixture':
@@ -162,6 +213,9 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/me/messages/12/acknowledge':
             MESSAGE.update(acknowledged_at='2026-11-09T10:00:00Z', is_unread=False)
             return self.respond(MESSAGE)
+        if path == '/admin/exams/1/cancel':
+            EXAMS[0]['cancelled'] = True
+            return self.respond(EXAMS[0])
         if path == '/me/homework/1/complete':
             HOMEWORK['completed_by_me'] = 'completed=true' in self.path
             return self.respond(HOMEWORK)
@@ -169,11 +223,17 @@ class Handler(SimpleHTTPRequestHandler):
             NOTES[:] = [{'id': 1, 'occurrence_key': 'fixture-note', 'group_id': 1, 'lesson_date': body['lesson_date'], 'subject': LESSON['subject'], 'body': body['body'], 'version': 1, 'updated_at': '2026-11-09T10:00:00Z'}]
             return self.respond(NOTES[0])
         if path == '/feedback':
+            if body.get('kind') == 'certificate':
+                order_id = len(FEEDBACK) + 1
+                FEEDBACK.append({**body, 'id': order_id, 'kind_title': 'Справка об обучении',
+                                 'status': 'new', 'created_at': STAMP, 'replies': []})
+                return self.respond({'id': order_id, 'kind_title': 'Справка об обучении'})
             return self.respond({'id': 1, 'kind_title': 'Разработчики'})
         self.respond({'detail': 'Это демонстрационный режим. Изменение данных здесь недоступно.'}, 400)
 
 if __name__ == '__main__':
     port = int(environ.get('SMOKE_PORT', 4175))
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
-    print(f'Mock UI only: http://127.0.0.1:{port}/ — fixture / fixture', flush=True)
+    host = environ.get('SMOKE_HOST', '127.0.0.1')
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f'Mock UI only: http://{host}:{port}/ — fixture / fixture', flush=True)
     server.serve_forever()

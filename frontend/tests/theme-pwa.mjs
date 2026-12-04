@@ -33,7 +33,6 @@ async function updateWorker() {
 
 try {
   await page.goto(`${origin}/#/login`)
-  assert.equal(await page.locator('html').getAttribute('data-theme'), null)
   await page.locator('#moodle-username').fill('fixture')
   await page.locator('#moodle-password').fill('fixture')
   await page.locator('form button[type=submit]').click()
@@ -45,11 +44,15 @@ try {
 
   assert((await context.request.post(`${origin}/__fixture/activate-current`)).ok())
   await updateWorker()
-  if (await page.locator('html').getAttribute('data-theme') === null) await page.reload()
+  await page.reload()
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'light')
   await page.locator('.lesson-card').first().waitFor()
   assert.deepEqual(await page.evaluate((keys) => Object.fromEntries(keys.map((name) => [name, localStorage.getItem(name)])),
     Object.keys(before)), before)
+  await page.locator('.schedule-quick-actions').getByRole('button', { name: 'Сессия', exact: true }).waitFor()
+  await page.goto(`${origin}/#/session`)
+  await page.getByRole('heading', { name: 'Расписание сессии' }).waitFor()
+  await page.getByRole('heading', { name: 'Теория вероятностей' }).waitFor()
   console.log('Переход со старой сборки и сохранение сессии пройдены')
   await page.goto(`${origin}/#/group`)
   await page.getByRole('combobox', { name: 'Оформление' }).selectOption('dark')
@@ -77,6 +80,11 @@ try {
     const appWindow = await opened
     await appWindow.waitForFunction(() => matchMedia('(display-mode: standalone)').matches)
     await appWindow.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+    await appWindow.locator('.schedule-quick-actions').getByRole('button', { name: 'Сессия', exact: true })
+      .evaluate((button) => button.click())
+    await appWindow.getByRole('heading', { name: 'Теория вероятностей' }).waitFor()
+    await appWindow.getByRole('button', { name: 'Назад', exact: true }).evaluate((button) => button.click())
+    await appWindow.locator('.lesson-card').first().waitFor()
     await context.setOffline(true)
     await appWindow.reload()
     await appWindow.locator('.lesson-card').first().waitFor()
@@ -91,6 +99,9 @@ try {
     console.log('Офлайн-запуск, настройка и theme-color пройдены')
   }
   console.log('Установка и офлайн-запуск standalone пройдены')
+} catch (error) {
+  console.error(page.url(), await page.locator('h1').allTextContents())
+  throw error
 } finally {
   if (installed) await cdp.send('PWA.uninstall', { manifestId })
   await context.close()

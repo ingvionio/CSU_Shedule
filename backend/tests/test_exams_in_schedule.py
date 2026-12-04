@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.models import Group, Semester
 from app.models.exam import ExamEvent
 from app.services import schedule
+from tests.moodle_helpers import login_student
 from tests.test_stream_schedule import (headers, lessons, override, stream, stream_client, stream_db)  # noqa: F401
 from tests.stream_data import stream_factory  # noqa: F401
 
@@ -134,3 +135,42 @@ async def test_old_clients_get_schedule_without_events(stream_client, stream_db)
     new = (await stream_client.get("/api/v1/groups/1/schedule?events=1&week=12")).json()
     assert sum(item["id"].startswith("e-") for day in new["days"] for item in day["lessons"]) == 2
     assert len(new["days"]) == 7
+
+
+async def test_student_session_schedule_scope_and_admin_updates(stream_client, stream_db, headers):
+    path = "/api/v1/me/session-schedule"
+    assert (await stream_client.get(path)).status_code == 401
+    assert (await stream_client.get(path, headers=headers)).status_code == 403
+    login = await login_student(stream_client, 1)
+    assert login.status_code == 200, login.text
+    student = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert (await stream_client.get(path, headers=student)).json() == []
+
+    async with stream_db() as db:
+        group, other = await db.get(Group, 1), await db.get(Group, 2)
+        shared = await add_event(db, groups=[group, other], start_time=time(10), event_type="exam", room="132")
+        untimed = await add_event(db, groups=[group], event_type="consultation")
+        late = await add_event(db, groups=[group], kind="retake", date=date(2027, 1, 24))
+        await add_event(db, groups=[other], subject="Другая группа")
+        await add_event(db, groups=[group], subject="До семестра", date=date(2026, 8, 1))
+        old = Semester(title="Старый", start_date=date(2025, 9, 1), end_date=date(2026, 1, 1),
+                       total_weeks=18, is_active=False)
+        db.add(old)
+        await db.flush()
+        await add_event(db, semester_id=old.id, groups=[group], subject="Другой семестр")
+
+    response = await stream_client.get(path, headers=student, params={"group_id": 2})
+    assert response.status_code == 200, response.text
+    days = response.json()
+    assert [day["date"] for day in days] == ["2026-11-16", "2027-01-24"]
+    assert [item["id"] for item in lessons({"days": days})] == [f"e-{item.id}" for item in (shared, untimed, late)]
+    assert days[1]["lessons"][0]["type"]["code"] == "retake"
+
+    exam_path = f"/api/v1/admin/exams/{shared.id}"
+    assert (await stream_client.patch(exam_path, headers=headers, json={"room": "405"})).status_code == 200
+    changed = (await stream_client.get(path, headers=student)).json()[0]["lessons"][0]
+    assert changed["status"] == "changed" and changed["room"] == "405"
+    assert changed["change"] == {"original": {"room": "132"}}
+    assert (await stream_client.post(f"{exam_path}/cancel", headers=headers)).status_code == 200
+    cancelled = (await stream_client.get(path, headers=student)).json()[0]["lessons"][0]
+    assert cancelled["status"] == "cancelled"

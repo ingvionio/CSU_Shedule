@@ -17,12 +17,14 @@ type AdminMessagesProps = {
   groups: Group[]
   /** Токен истёк или недействителен — нужно войти заново. */
   onUnauthorized: () => void
+  composing: boolean
+  onCompose: () => void
+  onHistory: () => void
 }
 
 const isUnauthorized = (error: unknown) => error instanceof ApiError && error.status === 401
 
-export function AdminMessages({ token, groups, onUnauthorized }: AdminMessagesProps) {
-  const [composing, setComposing] = useState(false)
+export function AdminMessages({ token, groups, onUnauthorized, composing, onCompose, onHistory }: AdminMessagesProps) {
   const [openId, setOpenId] = useState<number | null>(null)
   const [notice, setNotice] = useState('')
   const [includeAutomatic, setIncludeAutomatic] = useState(false)
@@ -32,38 +34,36 @@ export function AdminMessages({ token, groups, onUnauthorized }: AdminMessagesPr
     if (isUnauthorized(list.error)) onUnauthorized()
   }, [list.error, onUnauthorized])
 
-  return (
-    <section className="admin-schedule">
-      <div className="admin-schedule-heading">
-        <span className="eyebrow">АДМИНИСТРИРОВАНИЕ</span>
-        <h1>Сообщения студентам</h1>
-        <p className="muted">
-          Получат студенты, которые заполнили профиль в приложении. Кто поставит приложение позже,
-          увидит сообщения своей группе, курсу и потоку за последние две недели.
-        </p>
-      </div>
-
-      <ContextHelp ids={['message-send', 'message-status']} items={adminHelpItems} label="Как отправлять сообщения" />
-
-      {composing
-        ? <MessageComposer
-          token={token}
-          groups={groups}
-          onCancel={() => setComposing(false)}
+  if (composing) {
+    return (
+      <section className="admin-schedule">
+        <div className="admin-schedule-heading"><h1>Новая рассылка</h1></div>
+        <ContextHelp ids={['message-send']} items={adminHelpItems} label="Как отправлять сообщения" />
+        <MessageComposer token={token} groups={groups} onCancel={onHistory}
           onSent={(message) => {
-            setComposing(false)
             const sentNotice = message.recipients_total
               ? `Сообщение отправлено: получателей ${message.recipients_total}.`
               : 'Сообщение сохранено, но из адресатов пока никто не заполнил профиль. Его увидят, когда зарегистрируются.'
             setNotice(message.push.configured ? sentNotice
               : `${sentNotice} Push не настроен: студенты увидят сообщение только в приложении.`)
+            onHistory()
           }}
-          onUnauthorized={onUnauthorized}
-        />
-        : <button className="button button-primary full" onClick={() => { setComposing(true); setNotice('') }}>
+          onUnauthorized={onUnauthorized} />
+      </section>
+    )
+  }
+
+  return (
+    <section className="admin-schedule">
+      <div className="admin-schedule-heading admin-heading-actions">
+        <h1>История сообщений</h1>
+        <button className="button button-primary" onClick={() => { setNotice(''); onCompose() }}>
           <Plus size={16} />Новое сообщение
-        </button>}
-      {notice && <p className="success-note">{notice}</p>}
+        </button>
+      </div>
+
+      <ContextHelp ids={['message-status']} items={adminHelpItems} label="Как проверить прочтения" />
+      {notice && <p className="success-note" role="status">{notice}</p>}
 
       {list.isError && !isUnauthorized(list.error) && (
         <div className="state-note error-note">
@@ -170,7 +170,7 @@ function MessageComposer({
 
   return (
     <form className="screen-card selection-screen message-composer" onSubmit={submit}>
-      <div className="eyebrow">НОВОЕ СООБЩЕНИЕ</div>
+      <p className="muted">Получат студенты с профилем в приложении. Новые пользователи увидят рассылки своей группе, курсу и потоку за последние две недели.</p>
 
       <label className="admin-field">
         <span>Заголовок</span>
@@ -425,14 +425,17 @@ function MessageDetailDialog({
             : <div className="empty-day">{onlyPending ? 'Все прочитали.' : 'Получателей пока нет.'}</div>}
 
           {confirmDelete
-            ? <div className="admin-time-row">
-              <button className="button button-secondary" onClick={() => setConfirmDelete(false)}>Не удалять</button>
-              <button className="button button-primary" disabled={remove.isPending} onClick={() => run(async () => {
-                await remove.mutateAsync(id)
-                onClose()
-              })}>Удалить у всех</button>
-            </div>
-            : <button className="quiet-link" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />Удалить сообщение</button>}
+            ? <>
+              <p>Сообщение будет удалено у всех получателей.</p>
+              <div className="admin-time-row">
+                <button className="button button-secondary" onClick={() => setConfirmDelete(false)}>Не удалять</button>
+                <button className="button button-danger" disabled={remove.isPending} onClick={() => run(async () => {
+                  await remove.mutateAsync(id)
+                  onClose()
+                })}>Удалить у всех</button>
+              </div>
+            </>
+            : <button className="quiet-link danger-action" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />Удалить сообщение</button>}
         </>}
       </div>
     </div>

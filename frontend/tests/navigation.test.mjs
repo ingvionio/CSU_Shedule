@@ -8,6 +8,11 @@ import ts from 'typescript'
 const require = createRequire(import.meta.url)
 const source = readFileSync(new URL('../src/navigation.ts', import.meta.url), 'utf8')
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
+const adminNavigation = {}
+const adminSource = readFileSync(new URL('../src/pages/admin/navigation.ts', import.meta.url), 'utf8')
+vm.runInNewContext(ts.transpileModule(adminSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText, { exports: adminNavigation })
 
 function harness(url, authenticated = false) {
   let state
@@ -29,7 +34,11 @@ function harness(url, authenticated = false) {
     useCallback(fn) { return fn },
   }
   const exports = {}
-  vm.runInNewContext(code, { exports, URL, window, require: name => name === 'react' ? react : require(name) })
+  vm.runInNewContext(code, { exports, URL, window, require: name => {
+    if (name === 'react') return react
+    if (name === './pages/admin/navigation') return adminNavigation
+    return require(name)
+  } })
   const [initial, navigate] = exports.useNavigation(authenticated)
   return { initial, navigate, history, window, resolve: exports.viewFromUrl, state: () => state, restore: () => listeners.get('popstate')() }
 }
@@ -42,11 +51,15 @@ test('fresh launch: browser, PWA and Capacitor root skip landing with a session'
 })
 test('direct links survive refresh, unknown hashes have a safe default', () => {
   const h = harness('https://localhost/')
-  for (const route of ['landing', 'login', 'help', 'day', 'week', 'group', 'messages', 'feedback', 'feedback/certificate', 'admin', 'map']) {
+  for (const route of ['landing', 'login', 'help', 'day', 'week', 'session', 'group', 'messages', 'feedback', 'feedback/certificate', 'admin', 'map']) {
     assert.equal(h.resolve(`https://localhost/#/${route}`, false), route)
     assert.equal(h.resolve(`https://localhost/#/${route}`, true), route)
   }
   assert.equal(h.resolve('https://localhost/admin', false), 'admin')
+  assert.equal(h.resolve('https://localhost/#/exams', true), 'day')
+  for (const { links } of adminNavigation.adminGroups) {
+    for (const { view } of links) assert.equal(h.resolve(`https://localhost/#/${view}`, false), view)
+  }
   assert.equal(h.resolve('https://localhost/#/unknown', false), 'landing')
   assert.equal(h.resolve('https://localhost/#/unknown', true), 'day')
 })

@@ -88,8 +88,8 @@ export function PersonalNoteDialog({ groupId, day, lesson, note, homework, homew
       {error && <p className="form-error" role="alert">{error}</p>}
       <button className="button button-primary full" disabled={busy || closing || !body.trim()} onClick={save}>{busy ? 'Сохраняем…' : 'Сохранить заметку'}</button>
       {note && (confirmDelete
-        ? <div className="note-delete-confirm"><span>Удалить заметку?</span><button className="button button-secondary" disabled={busy} onClick={remove}>Удалить</button><button className="quiet-link" disabled={busy} onClick={() => setConfirmDelete(false)}>Отмена</button></div>
-        : <button className="quiet-link centered" disabled={busy} onClick={() => setConfirmDelete(true)}>Удалить заметку</button>)}
+        ? <div className="note-delete-confirm"><span>Удалить заметку?</span><button className="button button-danger" disabled={busy} onClick={remove}>Удалить</button><button className="quiet-link" disabled={busy} onClick={() => setConfirmDelete(false)}>Отмена</button></div>
+        : <button className="quiet-link centered danger-action" disabled={busy} onClick={() => setConfirmDelete(true)}>Удалить заметку</button>)}
     </section>
   </div>
 }

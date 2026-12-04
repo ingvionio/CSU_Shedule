@@ -120,12 +120,12 @@ export function AdminImports({ token, onUnauthorized }: { token: string; onUnaut
   }
 
   return <section className="form-screen import-screen">
-    <div className="screen-heading"><span className="eyebrow">АДМИНИСТРИРОВАНИЕ</span><h1>Загрузка расписаний</h1>
-      <p className="muted">Выберите файлы и проверьте результат перед загрузкой.</p>
+    <div className="admin-schedule-heading"><h1>Импорт расписания</h1>
+      <p className="muted">Выберите файлы, проверьте результат и загрузите расписание.</p>
     </div>
-    <div className="admin-target-tabs" aria-label="Вид расписания">
-      <button disabled={busy} className={mode === 'weekly' ? 'active' : ''} onClick={() => changeMode('weekly')}>Магистры — по неделям</button>
-      <button disabled={busy} className={mode === 'semester' ? 'active' : ''} onClick={() => changeMode('semester')}>Бакалавры — семестр</button>
+    <div className="admin-target-tabs" role="group" aria-label="Вид расписания">
+      <button disabled={busy} className={mode === 'weekly' ? 'active' : ''} aria-pressed={mode === 'weekly'} onClick={() => changeMode('weekly')}>Магистры — по неделям</button>
+      <button disabled={busy} className={mode === 'semester' ? 'active' : ''} aria-pressed={mode === 'semester'} onClick={() => changeMode('semester')}>Бакалавры — семестр</button>
     </div>
     <div className="upload-area" onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
       event.preventDefault(); selectFiles(Array.from(event.dataTransfer.files))

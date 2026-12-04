@@ -30,7 +30,7 @@ function statusClass(status: string): string {
 }
 
 export function dayLabel(date: string): string {
-  return new Date(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+  return new Date(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' })
 }
 
 /** «23 октября, 13:15–14:45» — куда или откуда перенесена пара. */
@@ -114,6 +114,7 @@ export function Header({
   onMenu,
   onHome,
   accountAction,
+  notificationAction,
 }: {
   title: string
   onBack?: () => void
@@ -121,9 +122,10 @@ export function Header({
   onMenu?: () => void
   onHome?: () => void
   accountAction?: { label: string; onClick: () => void }
+  notificationAction?: { unread: number; onClick: () => void }
 }) {
   return (
-    <header className={`topbar${accountAction ? ' topbar-with-account' : ''}`}>
+    <header className={`topbar${accountAction || notificationAction ? ' topbar-with-actions' : ''}`}>
       {onBack
         ? <button className="icon-button" aria-label="Назад" onClick={onBack}><ArrowLeft size={20} /></button>
         : <Brand onHome={onHome} />}
@@ -136,8 +138,19 @@ export function Header({
       {onMenu
         ? <button className="icon-button" aria-label="Меню" onClick={onMenu}><Menu size={20} /></button>
         : <span className="icon-button placeholder" aria-hidden="true" />}
+      {notificationAction && <NotificationButton {...notificationAction} />}
       </div>
     </header>
+  )
+}
+
+export function NotificationButton({ unread, onClick }: { unread: number; onClick: () => void }) {
+  return (
+    <button type="button" className="icon-button notification-button" onClick={onClick}
+      aria-label={unread ? `Сообщения, непрочитанных: ${unread}` : 'Сообщения'} title="Сообщения">
+      <Bell size={20} />
+      {unread > 0 && <span className="nav-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
+    </button>
   )
 }
 
@@ -275,6 +288,7 @@ export function WeekGrid({
   days,
   slots,
   currentMinutes,
+  fullWidthTimeLine = false,
   onLessonClick,
   onEventClick,
   onEmptySlotClick,
@@ -288,6 +302,7 @@ export function WeekGrid({
   groupName?: string
   slots: TimeSlot[]
   currentMinutes: number
+  fullWidthTimeLine?: boolean
   onLessonClick?: (lesson: Lesson, day: Day) => void
   /** Клик по событию сессии (экзамен, консультация…) — только в админке. */
   onEventClick?: (lesson: Lesson, day: Day) => void
@@ -299,8 +314,12 @@ export function WeekGrid({
   const todayIndex = days.findIndex((day) => day.is_today)
   const gridStart = slots.length ? minutesOf(slots[0].start_time) : 0
   const gridEnd = slots.length ? minutesOf(slots[slots.length - 1].end_time) : 0
-  const lineVisible = todayIndex >= 0 && currentMinutes >= gridStart && currentMinutes <= gridEnd
-  const lineTop = gridEnd > gridStart ? ((currentMinutes - gridStart) / (gridEnd - gridStart)) * 100 : 0
+  const lineVisible = slots.length > 0 && todayIndex >= 0 && currentMinutes >= gridStart && currentMinutes <= gridEnd
+  const nextSlot = slots.findIndex((slot) => minutesOf(slot.start_time) > currentMinutes)
+  const timeRow = nextSlot === -1 ? slots.length - 1 : Math.max(0, nextSlot - 1)
+  const start = fullWidthTimeLine && slots[timeRow] ? minutesOf(slots[timeRow].start_time) : gridStart
+  const end = fullWidthTimeLine && nextSlot > 0 ? minutesOf(slots[nextSlot].start_time) : gridEnd
+  const lineTop = end > start ? ((currentMinutes - start) / (end - start)) * 100 : 0
 
   /** Строка сетки: номер пары, а для пары вне сетки — ближайший по времени слот. */
   const rowOf = (lesson: Lesson): number => {
@@ -316,7 +335,7 @@ export function WeekGrid({
 
   const hasUntimed = days.some(day => day.lessons.some(lesson => lesson.start_time === null))
   const rowOffset = hasUntimed ? 3 : 2
-  const renderLesson = (lesson: Lesson, day: Day, untimedRow = false) => {
+  const renderLesson = (lesson: Lesson, day: Day, slotTime?: string) => {
     const open = lesson.event ? onEventClick : onLessonClick
     const canOpen = Boolean(open)
     return (
@@ -338,7 +357,9 @@ export function WeekGrid({
         } : undefined}
       >
         {/* В строке «Без времени» подпись уже стоит в столбце часов. */}
-        {!untimedRow && <b>{lesson.start_time ?? 'Время не указано'}</b>}
+        {lesson.start_time !== null && (
+          <b className={lesson.start_time === slotTime ? 'grid-time-duplicate' : undefined}>{lesson.start_time}</b>
+        )}
         {lesson.stream_diff?.length ? <strong className="stream-diff-mark">У групп по-разному</strong> : null}
         <span>{lesson.subject}</span>
         <small>{lesson.event && <span className="badge event-type-badge">{lesson.type.name}</span>}{!lesson.event && lesson.type.name}{lesson.subgroup !== null ? ` · ${lesson.subgroup} п/гр` : ''}</small>
@@ -353,7 +374,7 @@ export function WeekGrid({
 
   return (
     <div className="week-grid-scroll" role="region" aria-label="Сетка расписания на неделю" tabIndex={0}>
-      <div className="week-grid" style={{ gridTemplateRows: `auto ${hasUntimed ? 'auto ' : ''}repeat(${slots.length}, 1fr)`,
+      <div className="week-grid" style={{ gridTemplateRows: `auto ${hasUntimed ? 'auto ' : ''}${slots.length ? `repeat(${slots.length}, var(--grid-slot-size, 1fr))` : ''}`,
         gridTemplateColumns: `var(--grid-time-width, 48px) repeat(${days.length}, minmax(var(--grid-day-width, 104px), 1fr))` }}>
         <div className="grid-corner" />
         {days.map((day) => (
@@ -368,7 +389,7 @@ export function WeekGrid({
         )}
         {hasUntimed && days.map((day, column) => (
           <div className="grid-untimed" key={day.date} style={{ gridColumn: column + 2, gridRow: 2 }}>
-            {day.lessons.filter(lesson => lesson.start_time === null).map(lesson => renderLesson(lesson, day, true))}
+            {day.lessons.filter(lesson => lesson.start_time === null).map(lesson => renderLesson(lesson, day))}
           </div>
         ))}
         {slots.map((slot, row) => (
@@ -403,13 +424,16 @@ export function WeekGrid({
               }
             }}
           >
-            {lessons.map((lesson) => renderLesson(lesson, day))}
+            {lessons.map((lesson) => renderLesson(lesson, day, slot.start_time))}
           </div>
         }))}
         {lineVisible && (
           <div
-            className="current-time-track"
-            style={{ gridColumn: todayIndex + 2, gridRow: `${rowOffset} / span ${slots.length}` }}
+            className={`current-time-track${fullWidthTimeLine ? ' current-time-track-wide' : ''}`}
+            style={{
+              gridColumn: fullWidthTimeLine ? '1 / -1' : todayIndex + 2,
+              gridRow: fullWidthTimeLine ? rowOffset + timeRow : `${rowOffset} / span ${slots.length}`,
+            }}
           >
             <div className="current-time-line" style={{ top: `${lineTop}%` }} />
             <div className="current-time-label" style={{ top: `${lineTop}%` }}>
@@ -425,40 +449,38 @@ export function WeekGrid({
 export function BottomNav({
   view,
   onNavigate,
-  unread = 0,
   feedbackUnread = 0,
-  hasSession = false,
 }: {
   view: View
   onNavigate: (view: View) => void
-  unread?: number
   feedbackUnread?: number
-  hasSession?: boolean
 }) {
   const items = [
     { label: 'Расписание', icon: CalendarDays, target: 'day' as View },
-    { label: 'Сообщения', icon: Bell, target: 'messages' as View, badge: unread },
     { label: 'Карта', icon: MapIcon, target: 'map' as View },
     { label: 'Обращения', icon: MessageCircleQuestion, target: 'feedback' as View, badge: feedbackUnread },
-    { label: hasSession ? 'Профиль' : 'Группа', icon: UserRound, target: 'group' as View },
+    { label: 'Профиль', icon: UserRound, target: 'group' as View },
   ]
 
   return (
     <nav className="bottom-nav student-nav" aria-label="Разделы приложения">
-      {items.map(({ label, icon: Icon, target, badge }) => (
+      {items.map(({ label, icon: Icon, target, badge }) => {
+        const active = view === target || (target === 'day' && (view === 'week' || view === 'session'))
+        return (
         <button
           key={label}
-          className={`nav-item ${view === target || (target === 'day' && view === 'week') ? 'active' : ''}`}
-          aria-current={view === target || (target === 'day' && view === 'week') ? 'page' : undefined}
+          className={`nav-item ${active ? 'active' : ''}`}
+          aria-current={active ? 'page' : undefined}
           onClick={() => onNavigate(target)}
         >
           <span className="nav-icon">
             <Icon size={18} />
             {badge ? <b className="nav-badge" aria-label={`непрочитанных: ${badge}`}>{badge > 99 ? '99+' : badge}</b> : null}
           </span>
-          <span>{label}</span>
+          <span>{label}{target === 'feedback' && <span className="nav-label-long"> и справки</span>}</span>
         </button>
-      ))}
+        )
+      })}
     </nav>
   )
 }

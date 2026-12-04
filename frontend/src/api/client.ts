@@ -9,6 +9,7 @@ import type {
   RemindOut,
   Catalog,
   CurrentWeek,
+  Day,
   Direction,
   Inbox,
   InboxMessage,
@@ -234,6 +235,7 @@ export const api = {
   studentRefresh: (token: string, active = false) =>
     request<StudentTokenResponse>('/auth/student/refresh', { method: 'POST', token, body: { active } }),
   me: (token: string) => request<StudentProfile & { unread_count: number }>('/me', { token }),
+  sessionSchedule: (token: string) => request<Day[]>('/me/session-schedule', { token }),
   inbox: (token: string) => request<Inbox>('/me/messages', { token }),
   openMessage: (token: string, id: number) => request<InboxMessage>(`/me/messages/${id}`, { token }),
   acknowledgeMessage: (token: string, id: number) =>

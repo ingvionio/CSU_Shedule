@@ -1,11 +1,17 @@
 import { ContextHelp } from '../ContextHelp'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ExternalLink, RefreshCw } from 'lucide-react'
+import { NotificationButton } from '../ScheduleComponents'
 
 const MAP_URL = 'https://map.csu.ru/'
 
 /** Отдельный экран оставляет всё нижнее пространство навигации самой карты. */
-export function CampusMap({ active, onBack }: { active: boolean; onBack: () => void }) {
+export function CampusMap({ active, onBack, onMessages, unread }: {
+  active: boolean
+  onBack: () => void
+  onMessages: () => void
+  unread: number
+}) {
   const [opened, setOpened] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [slow, setSlow] = useState(false)
@@ -58,6 +64,7 @@ export function CampusMap({ active, onBack }: { active: boolean; onBack: () => v
             aria-label="Открыть карту в отдельной вкладке" title="Открыть в отдельной вкладке">
             <ExternalLink size={18} />
           </a>
+          <NotificationButton onClick={onMessages} unread={unread} />
         </div>
       </header>
       <div className="campus-map-body">

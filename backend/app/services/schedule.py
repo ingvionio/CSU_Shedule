@@ -10,9 +10,10 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date, time, timedelta
 import hashlib
+from itertools import groupby
 import json
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
@@ -51,6 +52,32 @@ async def get_group(session: AsyncSession, group_id: int) -> Group:
     if group is None:
         raise ScheduleError(f"группа {group_id} не найдена")
     return group
+
+
+def _group_exam_events(semester_id: int, group_id: int) -> Select[tuple[ExamEvent]]:
+    return select(ExamEvent).where(ExamEvent.semester_id == semester_id, ExamEvent.groups.any(Group.id == group_id))
+
+
+async def _exam_slots(session: AsyncSession) -> dict[time, int]:
+    return {slot.start_time: slot.number for slot in await session.scalars(select(TimeSlot))}
+
+
+async def build_session_schedule(session: AsyncSession, group_id: int, today: date) -> list[dict]:
+    try:
+        semester = await active_semester(session)
+    except ScheduleError:
+        return []
+    events = (await session.scalars(
+        _group_exam_events(semester.id, group_id)
+        .where(ExamEvent.date >= weeks.first_monday(semester))
+        .order_by(ExamEvent.date, ExamEvent.start_time.asc().nulls_last(), ExamEvent.id)
+    )).all()
+    slots = await _exam_slots(session) if events else {}
+    return [
+        {"date": day, "weekday": day.isoweekday(), "is_today": day == today,
+         "lessons": [_serialize_exam(event, slots) for event in items]}
+        for day, items in groupby(events, key=lambda event: event.date)
+    ]
 
 
 async def build_week_schedule(
@@ -132,13 +159,11 @@ async def _assemble_days(
     by_source = {(item.lesson_id, item.date): item for item in overrides if item.lesson_id is not None}
 
     events = (await session.scalars(
-        select(ExamEvent).where(
-            ExamEvent.semester_id == semester.id,
-            ExamEvent.groups.any(Group.id == group.id),
-            ExamEvent.date.between(week.start_date, week.end_date),
-        ).order_by(ExamEvent.id)
+        _group_exam_events(semester.id, group.id)
+        .where(ExamEvent.date.between(week.start_date, week.end_date))
+        .order_by(ExamEvent.id)
     )).all() if include_exams else []
-    slots = {slot.start_time: slot.number for slot in await session.scalars(select(TimeSlot))} if events else {}
+    slots = await _exam_slots(session) if events else {}
     days: list[dict] = []
     for offset in range(7 if any(event.date == week.end_date for event in events) else 6):
         day_date = week.start_date + timedelta(days=offset)

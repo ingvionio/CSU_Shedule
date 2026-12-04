@@ -44,7 +44,7 @@ const exam = { id: 1, kind: { code: 'retake', name: 'Пересдача' }, date
   groups: [group.name, 'ИТ1-БИб-11'], status: 'changed', is_past: false, days_left: 3,
   type: null, change: { date: '2026-09-28', start_time: '13:15', room: '132', fields: ['date', 'start_time', 'room'] } }
 
-test('exam mutations refresh schedule, current week and admin data', async () => {
+test('exam mutations refresh both schedules, current week and admin data', async () => {
   const invalidated = []
   const hooks = load('../src/api/queries.ts', {
     '@tanstack/react-query': { useMutation: options => options,
@@ -57,7 +57,7 @@ test('exam mutations refresh schedule, current week and admin data', async () =>
   for (const action of ['create', 'patch', 'cancel', 'remove', 'upload']) {
     invalidated.length = 0
     await mutations[action].onSuccess({ applied: true })
-    assert.deepEqual(invalidated.map(key => key[0]), ['schedule', 'current-week', 'admin-exams', 'exam-imports'])
+    assert.deepEqual(invalidated.map(key => key[0]), ['schedule', 'session-schedule', 'current-week', 'admin-exams', 'exam-imports'])
   }
 })
 
@@ -102,7 +102,7 @@ test('admin preview gates application and changing file or kind invalidates it',
 })
 
 test('legacy exams route opens day and keeps schedule navigation active', () => {
-  const navigation = load('../src/navigation.ts')
+  const navigation = load('../src/navigation.ts', { './pages/admin/navigation': load('../src/pages/admin/navigation.ts') })
   assert.equal(navigation.viewFromUrl('https://localhost/#/exams', true), 'day')
   const { BottomNav } = load('../src/ScheduleComponents.tsx')
   const html = renderToStaticMarkup(React.createElement(BottomNav, { view: 'day', onNavigate() {} }))
@@ -118,15 +118,16 @@ test('admin creates, edits, cancels, restores and deletes through mutations', as
     isPending: false, mutateAsync: async value => { calls.push({ name, value }) },
   }]))
   const query = { data: [event] }
+  let deleteConfirmed = false
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
     react: state.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
     '../../api/queries': { useAdminExams: () => query, useExamImports: () => ({ data: [] }), useExamMutations: () => mutations },
-  })
+  }, { window: { confirm: () => deleteConfirmed } })
   const render = () => { state.reset(); return AdminExams({ token: 'admin', groups: [group], onUnauthorized() {} }) }
   const button = (tree, label) => find(tree, node => node.type === 'button' && node.props.children === label)
   const form = tree => find(tree, node => typeof node.type === 'function' && node.props.onSave)
   let tree = render()
-  button(tree, 'Добавить').props.onClick()
+  button(tree, 'Добавить событие').props.onClick()
   tree = render()
   const body = { kind: 'session', date: '2026-10-06', subject: 'История', group_ids: [1] }
   await form(tree).props.onSave(body)
@@ -148,6 +149,10 @@ test('admin creates, edits, cancels, restores and deletes through mutations', as
   button(tree, 'Вернуть').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(calls.at(-1).value.cancelled, false)
+  const callsBeforeDelete = calls.length
+  button(tree, 'Удалить').props.onClick()
+  assert.equal(calls.length, callsBeforeDelete)
+  deleteConfirmed = true
   button(tree, 'Удалить').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(calls.at(-1).name, 'remove')
@@ -187,7 +192,7 @@ test('admin form saves event type and preview shows sheet groups and academic ye
   })
   const render = () => { state.reset(); return AdminExams({ token: 'admin', groups: [group], onUnauthorized() {} }) }
   let tree = render()
-  find(tree, node => node.type === 'button' && node.props.children === 'Добавить').props.onClick()
+  find(tree, node => node.type === 'button' && node.props.children === 'Добавить событие').props.onClick()
   tree = render()
   const form = find(tree, node => typeof node.type === 'function' && node.props.onSave)
   state = states()

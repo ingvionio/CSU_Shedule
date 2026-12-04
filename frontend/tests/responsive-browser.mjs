@@ -17,6 +17,7 @@ const viewports = [[320, 640], [360, 800], [390, 844], [430, 932], [600, 900],
 const appearance = (page) => page.getByRole('combobox', { name: 'Оформление' })
 const heading = (page, name) => page.getByRole('heading', { name, exact: true })
 const visible = (locator) => locator.waitFor({ state: 'visible' })
+const bell = (page) => page.getByRole('button', { name: /^Сообщения(?:, непрочитанных: \d+)?$/ })
 const themed = (page, mode) => page.waitForFunction((expected) =>
   document.documentElement.dataset.theme === expected && getComputedStyle(document.documentElement).colorScheme === expected,
 mode)
@@ -130,12 +131,26 @@ async function checkViewport(width, height, mode) {
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
   const errors = []
-  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('pageerror', (error) => errors.push(`${page.url()}: ${error.message}`))
   const device = { 390: 'phone', 768: 'tablet', 1440: 'desktop' }[width]
+  const assertAlignedControls = async (scene) => {
+    const differences = await page.locator(
+      '.admin-time-row, .recipient-edit, .exam-upload-actions, .exam-actions, .import-actions, .landing-actions, .schedule-quick-actions',
+    ).evaluateAll((rows) => rows.flatMap((row) => {
+      const controls = [...row.children].filter((element) => element.matches('.button, .text-field, .select-field'))
+        .map((element) => element.getBoundingClientRect()).filter((box) => box.height > 0)
+      return controls.flatMap((first, index) => controls.slice(index + 1).filter((second) =>
+        first.top < second.bottom && second.top < first.bottom
+        && (Math.abs(first.top - second.top) > 1 || Math.abs(first.height - second.height) > 1)
+      ).map(() => row.className))
+    }))
+    assert.deepEqual(differences, [], `${scene}: размеры соседних элементов`)
+  }
   const show = async (scene, locator) => {
     await visible(locator)
     await themed(page, mode)
     await assertFits(page, `${width}×${height} ${mode} ${scene}`)
+    await assertAlignedControls(scene)
     if (screenshots && device && (device === 'phone' || device === 'desktop' || ['landing', 'day', 'week', 'note', 'analytics'].includes(scene))) {
       await page.screenshot({ path: join(screenshots, `${device}-${scene}-${mode}.png`), animations: 'disabled' })
     }
@@ -159,6 +174,16 @@ async function checkViewport(width, height, mode) {
     await visible(page.getByText('Перенесено', { exact: true }).first())
     const nav = page.getByRole('navigation', { name: 'Разделы приложения' })
     assert((await nav.boundingBox()).height >= 44)
+    assert.equal(await nav.getByRole('button').count(), 4)
+    assert.equal(await nav.getByRole('button', { name: 'Сообщения' }).count(), 0)
+    const [menuBox, bellBox] = await Promise.all([page.getByRole('button', { name: 'Меню', exact: true }).boundingBox(), bell(page).boundingBox()])
+    assert(menuBox.x + menuBox.width <= bellBox.x && bellBox.x + bellBox.width <= width + 1)
+    await page.getByRole('button', { name: 'Сессия', exact: true }).click()
+    await show('session', heading(page, 'Расписание сессии'))
+    await visible(heading(page, 'Теория вероятностей'))
+    assert.equal(await page.locator('.session-day').count(), 3)
+    await page.getByRole('button', { name: 'Назад', exact: true }).click()
+    await visible(page.locator('.date-cell').first())
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
     const homework = await page.locator('.homework-panel').boundingBox()
     assert(homework.y + homework.height <= (await nav.boundingBox()).y + 1, `Домашка под навигацией при ${width}×${height}`)
@@ -180,12 +205,12 @@ async function checkViewport(width, height, mode) {
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
 
-    if (device || width === 320 || height === 390) {
+    {
       await page.locator('.date-cell').nth(1).click()
       await show('empty-day', page.locator('.day-section .empty-day').first())
       await page.goto(`${origin}/#/group`)
       await show('profile', appearance(page))
-      await page.goto(`${origin}/#/messages`)
+      await bell(page).click()
       await show('messages', page.getByText('Тестовое важное сообщение', { exact: true }))
       await page.getByText('Тестовое важное сообщение', { exact: true }).click()
       await show('message-detail', dialog)
@@ -200,6 +225,11 @@ async function checkViewport(width, height, mode) {
       await page.locator('.campus-map-status').waitFor({ state: 'hidden' })
       await show('map', page.locator('.campus-map-frame'))
       assert.equal(await page.locator('.campus-map-frame').evaluate((element) => getComputedStyle(element).filter), 'none')
+      await bell(page).click()
+      await visible(page.getByText('Тестовое важное сообщение', { exact: true }))
+      await page.getByRole('button', { name: 'Назад', exact: true }).click()
+      await visible(page.locator('.campus-map-frame'))
+      if (engine === 'webkit') await page.waitForLoadState('networkidle')
       await page.goto(`${origin}/download/`)
       await show('download', appearance(page))
       await page.goto(`${origin}/#/admin`)
@@ -211,21 +241,46 @@ async function checkViewport(width, height, mode) {
       await page.locator('.grid-lesson-selectable').first().click()
       await show('admin-edit', dialog)
       await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
-      for (const [section, label, title] of [
-        ['admin-exams', 'Сессия', 'Сессия и пересдачи'],
-        ['admin-imports', 'Загрузка', 'Загрузка расписаний'],
-        ['admin-messages', 'Сообщения', 'Сообщения студентам'],
-        ['admin-feedback', 'Обращения', 'Обращения'],
-        ['admin-homework', 'Домашка', 'Редакторы группы'],
+      const adminNav = page.getByRole('navigation', { name: 'Кабинет методиста' })
+      for (const [section, group, label, title] of [
+        ['admin-exams', 'Учебный процесс', 'Сессия', 'Сессия и пересдачи'],
+        ['admin-imports', 'Учебный процесс', 'Импорт расписания', 'Импорт расписания'],
+        ['admin-homework', 'Учебный процесс', 'Редакторы домашки', 'Редакторы домашки'],
+        ['admin-messages', 'Коммуникации', 'История сообщений', 'История сообщений'],
+        ['admin-message-compose', 'Коммуникации', 'Новая рассылка', 'Новая рассылка'],
+        ['admin-feedback', 'Обращения и справки', 'Обращения студентов', 'Обращения студентов'],
+        ['admin-certificates', 'Обращения и справки', 'Заказы справок', 'Заказы справок'],
+        ['admin-recipients', 'Обращения и справки', 'Настройки адресатов', 'Настройки адресатов'],
       ]) {
-        await page.locator('.admin-sections').getByRole('button', { name: label, exact: true }).click()
+        await adminNav.getByRole('button', { name: group, exact: true }).click()
+        const link = adminNav.getByRole('link', { name: label, exact: true })
+        await link.click()
         await show(section, heading(page, title))
+        assert.equal(await link.getAttribute('aria-current'), 'page')
+        if (section === 'admin-message-compose') {
+          const cancel = await page.getByRole('button', { name: 'Отмена', exact: true }).boundingBox()
+          const send = await page.getByRole('button', { name: 'Отправить', exact: true }).boundingBox()
+          assert(cancel && send && Math.abs(cancel.y - send.y) <= 1 && Math.abs(cancel.height - send.height) <= 1)
+          if (width >= 1440) {
+            assert((await page.locator('.message-composer').boundingBox()).width > 620)
+          }
+        }
         if (section === 'admin-exams') {
-          await page.getByRole('button', { name: 'Добавить', exact: true }).click()
+          await page.locator('.exam-upload summary').click()
+          await assertAlignedControls('Загрузка Excel')
+          await page.locator('.exam-upload summary').click()
+          await page.getByRole('button', { name: 'Добавить событие', exact: true }).click()
           await show('exam-edit', dialog)
+          const save = await dialog.getByRole('button', { name: 'Сохранить', exact: true }).boundingBox()
+          const bounds = await dialog.boundingBox()
+          assert(save.y + save.height <= bounds.y + bounds.height && save.y + save.height <= height)
           await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
         }
       }
+      if (engine === 'webkit') await page.waitForLoadState('networkidle')
+      await page.reload()
+      await visible(heading(page, 'Настройки адресатов'))
+      if (engine === 'webkit') await page.waitForLoadState('networkidle')
       await page.goto(`${origin}/statistic/`)
       await show('analytics-login', page.locator('.pl-login-card'))
       await page.getByLabel('Логин', { exact: true }).fill('admin')
@@ -280,10 +335,180 @@ async function checkSpecialStates(mode) {
   }
 }
 
+async function checkNavigationFlows() {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' })
+  const page = await context.newPage()
+  page.setDefaultTimeout(8000)
+  try {
+    await context.request.post(`${origin}/__fixture/reset`)
+    await signIn(page)
+    await visible(page.getByRole('button', { name: 'Сообщения, непрочитанных: 1' }))
+    await bell(page).click()
+    const message = 'Тестовое важное сообщение'
+    await page.getByRole('button', { name: new RegExp(message) }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Ознакомлен' }).click()
+    await visible(dialog.getByText(/Вы подтвердили/))
+    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await page.getByRole('button', { name: 'Назад', exact: true }).click()
+    await visible(page.getByRole('button', { name: 'Сообщения', exact: true }))
+    assert.equal(await bell(page).locator('.nav-badge').count(), 0)
+    await page.goto(`${origin}/?message=12`)
+    await visible(dialog.getByRole('heading', { name: message }))
+    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await page.getByRole('button', { name: 'Назад', exact: true }).click()
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('student-push', {
+      detail: { type: 'open-message', url: '/?message=12' },
+    })))
+    await visible(dialog.getByRole('heading', { name: message }))
+    await dialog.getByRole('button', { name: 'Закрыть', exact: true }).click()
+    await page.getByRole('button', { name: 'Назад', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Заказать справку', exact: true }).click()
+    await visible(heading(page, 'Заказать справку'))
+    assert.match(await page.locator('.certificate-profile').innerText(), /Тестовый студент[\s\S]+ТЕСТ ПИ 101/)
+    await page.locator('#certificate-purpose').fill('Для проверки стенда')
+    await page.locator('#certificate-copies').fill('1')
+    await page.getByRole('radio', { name: /лично/ }).click()
+    await page.locator('.feedback-form button[type=submit]').click()
+    await visible(page.getByText('Справка заказана · №2'))
+    await page.getByRole('button', { name: /^Мои обращения/ }).last().click()
+    await visible(page.getByText('Справка готова.'))
+    await visible(page.getByText('Для проверки стенда', { exact: true }))
+    await page.goto(`${origin}/#/group`)
+    await page.getByRole('button', { name: 'Заказать справку', exact: true }).click()
+    await visible(heading(page, 'Заказать справку'))
+
+    await page.goto(`${origin}/#/session`)
+    const exam = page.locator('.session-schedule article').filter({ has: heading(page, 'Дискретная математика') })
+    await visible(exam.getByText('Изменено', { exact: true }))
+    assert.equal(await exam.count(), 1)
+    const adminPage = await context.newPage()
+    await adminPage.goto(`${origin}/#/admin/exams`)
+    await adminPage.locator('#admin-login').fill('admin')
+    await adminPage.locator('#admin-password').fill('fixture')
+    await adminPage.locator('.admin-login').getByRole('button', { name: 'Войти', exact: true }).click()
+    const adminExam = adminPage.locator('article.exam-card').filter({ hasText: 'Дискретная математика' })
+    await adminExam.getByRole('button', { name: 'Изменить', exact: true }).click()
+    await adminPage.getByRole('dialog').getByLabel('Аудитория', { exact: true }).fill('405')
+    await adminPage.getByRole('button', { name: 'Сохранить', exact: true }).click()
+    await visible(adminPage.getByText('Событие изменено.'))
+    await page.reload()
+    await visible(exam.getByText('Ауд. 405', { exact: true }))
+    await adminExam.getByRole('button', { name: 'Отменить', exact: true }).click()
+    await visible(adminPage.getByText('Событие отменено.'))
+    await page.reload()
+    await visible(exam.getByText('Отменено', { exact: true }))
+    assert.equal(await exam.count(), 1)
+    await page.route('**/api/v1/me/session-schedule', (route) => route.fulfill({ json: [] }))
+    await page.reload()
+    await visible(page.getByText('Расписание сессии для вашей группы пока не опубликовано.'))
+    await page.unroute('**/api/v1/me/session-schedule')
+    await page.route('**/api/v1/me/session-schedule', (route) => route.fulfill({ status: 503, json: { detail: 'Тестовая ошибка' } }))
+    await page.reload()
+    await visible(page.getByRole('alert').getByText('Тестовая ошибка'))
+    await page.unroute('**/api/v1/me/session-schedule')
+    await page.getByRole('button', { name: 'Повторить', exact: true }).click()
+    await visible(exam)
+    console.log('Колокольчик, push-ссылки, заказ справки, история и правки сессии пройдены')
+  } finally {
+    await context.request.post(`${origin}/__fixture/reset`)
+    await context.close()
+  }
+}
+
+async function checkWeekScroll() {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block',
+  })
+  try {
+    const page = await context.newPage()
+    await signIn(page)
+    await page.getByRole('button', { name: 'На неделю', exact: true }).click()
+    const grid = page.locator('.student-week-grid .week-grid-scroll')
+    const slider = page.getByRole('slider', { name: 'Высота строк' })
+    const firstRow = grid.locator('.grid-time').first()
+    await visible(firstRow)
+    assert(await grid.evaluate((element) => element.scrollHeight <= element.clientHeight + 1))
+    const initialRowHeight = (await firstRow.boundingBox()).height
+
+    await slider.press('Home')
+    assert((await firstRow.boundingBox()).height < initialRowHeight)
+    assert(await page.locator('.student-week-grid[data-compact]').count())
+    assert.equal(await grid.locator('.grid-time-duplicate').first().isVisible(), false)
+    if (screenshots) {
+      await slider.blur()
+      await page.screenshot({ path: join(screenshots, 'phone-week-compact.png'), animations: 'disabled' })
+    }
+    await slider.press('End')
+    assert((await firstRow.boundingBox()).height > initialRowHeight)
+    await page.reload()
+    await visible(firstRow)
+    assert.equal(await slider.inputValue(), await slider.getAttribute('max'))
+
+    if (engine === 'chromium') {
+      const session = await context.newCDPSession(page)
+      const touch = (type, points) => session.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+      })
+      await page.evaluate(() => window.scrollTo(0, 0))
+      const bounds = await grid.boundingBox()
+      const x = Math.round(bounds.x + bounds.width / 2)
+      const y = Math.round(bounds.y + 105)
+
+      await touch('touchStart', [[x - 3, y - 45], [x + 3, y + 45]])
+      await touch('touchMove', [[x - 3, y - 20], [x + 3, y + 20]])
+      await page.waitForFunction(() => document.querySelector('.student-week-grid')?.hasAttribute('data-compact'))
+      await touch('touchEnd', [])
+      assert.equal(await page.evaluate(() => window.visualViewport.scale), 1)
+      assert.equal(await page.getByRole('dialog').count(), 0)
+
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await touch('touchStart', [[x - 3, y - 20], [x + 3, y + 20]])
+      await touch('touchMove', [[x - 3, y - 49], [x + 3, y + 49]])
+      await page.waitForFunction(() => !document.querySelector('.student-week-grid')?.hasAttribute('data-compact'))
+      await touch('touchEnd', [])
+      assert.equal(await page.evaluate(() => window.visualViewport.scale), 1)
+
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await touch('touchStart', [[x, y + 130]])
+      await touch('touchMove', [[x, y + 80]])
+      await touch('touchMove', [[x, y + 20]])
+      await touch('touchEnd', [])
+      await page.waitForFunction(() => window.scrollY > 0)
+      assert.equal(await grid.evaluate((element) => element.scrollTop), 0)
+
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await touch('touchStart', [[x + 58, y]])
+      await touch('touchMove', [[x + 12, y]])
+      await touch('touchMove', [[x - 58, y]])
+      await touch('touchEnd', [])
+      await page.waitForFunction(() => document.querySelector('.student-week-grid .week-grid-scroll')?.scrollLeft > 0)
+      await grid.evaluate((element) => { element.scrollLeft = 0 })
+    }
+
+    await slider.press('End')
+    const lastLesson = grid.getByText('Дискретная математика', { exact: true })
+    await lastLesson.evaluate((element) => element.scrollIntoView({ block: 'center', inline: 'nearest' }))
+    const lesson = await lastLesson.boundingBox()
+    const bottomNav = await page.getByRole('navigation', { name: 'Разделы приложения' }).boundingBox()
+    assert(lesson.y > 0 && lesson.y + lesson.height < bottomNav.y)
+    if (screenshots) await page.screenshot({ path: join(screenshots, 'phone-week-last-slot.png'), animations: 'disabled' })
+    await grid.evaluate((element) => { element.scrollLeft = element.scrollWidth })
+    assert(await grid.evaluate((element) => element.scrollLeft > 0))
+    console.log('Недельная сетка: последняя пара над навигацией, горизонтальная прокрутка и сохранение высоты строк')
+  } finally {
+    await context.close()
+  }
+}
+
 try {
   console.log(`${engine} ${browser.version()}`)
   if (screenshots) await mkdir(screenshots, { recursive: true })
   await checkAppearance()
+  await checkNavigationFlows()
+  await checkWeekScroll()
   for (const [width, height] of viewports) {
     for (const mode of ['light', 'dark']) await checkViewport(width, height, mode)
   }

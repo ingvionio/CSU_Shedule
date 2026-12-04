@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,10 +11,12 @@ from app.api.v1.auth import profile_out
 from app.core.db import get_db
 from app.core.security import require_student
 from app.models import User
+from app.schemas.schedule import DayOut
 from app.schemas.student import MeOut, PushSubscriptionIn, PushSubscriptionOut
 from app.services import messages as messages_service
 from app.services import product_events
 from app.services import push as push_service
+from app.services import schedule as schedule_service
 from app.services import students as students_service
 
 router = APIRouter(prefix="/me")
@@ -28,6 +32,16 @@ async def current_student(user_id: int = Depends(require_student), db: AsyncSess
 @router.get("", response_model=MeOut, summary="Профиль и число непрочитанных")
 async def me(user: User = Depends(current_student), db: AsyncSession = Depends(get_db, scope="function")) -> MeOut:
     return MeOut(**profile_out(user).model_dump(), unread_count=await messages_service.unread_count(db, user.id))
+
+
+@router.get("/session-schedule", response_model=list[DayOut], summary="Расписание сессии своей группы")
+async def session_schedule(
+    user: User = Depends(current_student),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[dict]:
+    if user.group_id is None:
+        return []
+    return await schedule_service.build_session_schedule(db, user.group_id, date.today())
 
 
 @router.post(
