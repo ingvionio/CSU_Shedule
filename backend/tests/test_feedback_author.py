@@ -9,6 +9,7 @@ from app.services.feedback import fill_authors_from_devices, secret_hash
 from tests.moodle_helpers import login_student
 
 TEXT = {"kind": "methodist", "text": "Когда будет пересдача?"}
+CERTIFICATE = {"kind": "certificate", "purpose": "По месту требования", "copies": 1, "delivery": "pickup"}
 
 
 @pytest.fixture(autouse=True)
@@ -29,6 +30,55 @@ async def _student(client, group_id: int, name: str, device: str) -> dict[str, s
 async def _stored() -> list[FeedbackMessage]:
     async with SessionLocal() as session:
         return list(await session.scalars(select(FeedbackMessage).order_by(FeedbackMessage.id)))
+
+
+@pytest.mark.parametrize("payload", [TEXT, CERTIFICATE], ids=["question", "certificate"])
+async def test_archives_preserve_feedback_and_staff_reply_restores_student(bare_client, bare_admin_headers, test_groups, payload):
+    client = bare_client
+    group = test_groups["ТЕСТ ПИ 991"]
+    own = await _student(client, group, "Андреева Аня", "device-archive-0001")
+    other = await _student(client, group, "Петров Борис", "device-archive-0002")
+    submitted = await client.post("/api/v1/feedback", json=payload, headers=own)
+    assert submitted.status_code == 201, submitted.text
+    message_id = submitted.json()["id"]
+    mine = "/api/v1/feedback/mine"
+    staff = "/api/v1/admin/feedback"
+    student_path = f"{mine}/{message_id}/archive"
+    admin_path = f"{staff}/{message_id}/archive"
+    query = {"kind": payload["kind"]}
+    [before] = (await client.get(mine, headers=own)).json()
+    assert before["archived"] is False
+    for archived in [True, False]:
+        body = {"archived": archived}
+        assert (await client.put(student_path, headers=other, json=body)).status_code == 404
+        assert (await client.put(student_path, json=body)).status_code == 401
+        assert (await client.put(admin_path, headers=own, json=body)).status_code == 403
+
+    unchanged = await client.put(student_path, headers=own, json={"archived": 1})
+    assert unchanged.status_code == 422
+    for _ in range(2):
+        assert (await client.put(student_path, headers=own, json={"archived": True})).status_code == 204
+    assert (await client.get(mine, headers=own)).json() == [{**before, "archived": True}]
+    [entry] = (await client.get(staff, headers=bare_admin_headers, params={**query, "archived": False})).json()
+    assert entry["id"] == message_id
+
+    assert (await client.put(admin_path, headers=bare_admin_headers, json={"archived": True})).status_code == 204
+    assert (await client.get(staff, headers=bare_admin_headers, params={**query, "archived": False})).json() == []
+    [entry] = (await client.get(staff, headers=bare_admin_headers, params=query)).json()
+    assert entry["archived"] is True  # Старые клиенты запрашивают полный список.
+    reply_text = "Можно забрать в деканате"
+    response = await client.post(f"{staff}/{message_id}/replies", headers=bare_admin_headers, json={"text": reply_text})
+    assert response.status_code == 201, response.text
+    assert response.json()["archived"] is True
+    [after] = (await client.get(mine, headers=own)).json()
+    assert after["archived"] is False
+    assert after["replies"][0]["text"] == reply_text
+    assert (await client.put(student_path, headers=own, json={"archived": True})).status_code == 204
+    assert (await client.put(student_path, headers=own, json={"archived": False})).status_code == 204
+    assert (await client.get(mine, headers=own)).json() == [after]
+    assert (await client.put(admin_path, headers=bare_admin_headers, json={"archived": False})).status_code == 204
+    [entry] = (await client.get(staff, headers=bare_admin_headers, params={**query, "archived": False})).json()
+    assert entry["status"] == after["status"]
 
 
 async def test_signed_in_student_is_signed_from_profile(bare_client, test_groups):

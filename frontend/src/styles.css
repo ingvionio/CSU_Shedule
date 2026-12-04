@@ -722,6 +722,15 @@ h1 { margin-top: 7px; font-size: 24px; line-height: 1.16; letter-spacing: -.045e
 .feedback-list { display: flex; flex-direction: column; gap: 8px; }
 .feedback-card { display: flex; width: 100%; flex-direction: column; gap: 8px; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); text-align: left; }
 .feedback-card-button:hover { border-color: var(--selection-line); }
+.archive-heading, .archive-result, .archive-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.archive-heading { justify-content: space-between; }
+.archive-heading h2 { font-size: 16px; }
+.archive-toggle { flex-shrink: 0; }
+.archive-result { color: var(--text); font-size: 13px; }
+.archive-card-row { position: relative; min-width: 0; }
+.archive-card-row > .feedback-card { padding-inline-end: 52px; }
+.archive-card-row > .archive-card-action { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; width: 44px; height: 44px; }
+.archive-card-action:disabled { opacity: .5; }
 .feedback-card.unread { border-color: var(--changed-line); box-shadow: inset 3px 0 0 var(--primary), 0 2px 6px var(--shadow-action); }
 .feedback-update-badge { background: var(--accent-fill); color: var(--on-fill); }
 .feedback-mark-seen { align-self: flex-start; min-height: 44px; }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -186,6 +186,29 @@ async def unread_count(db: AsyncSession, user_id: int) -> int:
         .where(MessageRecipient.user_id == user_id, Message.deleted_at.is_(None), _pending_condition())
     )
     return await db.scalar(query) or 0
+
+
+async def set_recipient_archive(db: AsyncSession, user_id: int, message_id: int, archived: bool) -> None:
+    message = select(Message.id).where(Message.id == message_id, Message.deleted_at.is_(None))
+    changed = await db.scalar(
+        update(MessageRecipient)
+        .where(MessageRecipient.user_id == user_id, MessageRecipient.message_id.in_(message))
+        .values(archived=archived)
+        .returning(MessageRecipient.id)
+    )
+    if changed is None:
+        raise MessageError("сообщение не найдено", 404)
+    await db.commit()
+
+
+async def set_admin_archive(db: AsyncSession, message_id: int, archived: bool) -> None:
+    changed = await db.scalar(
+        update(Message).where(Message.id == message_id, Message.deleted_at.is_(None))
+        .values(archived=archived).returning(Message.id)
+    )
+    if changed is None:
+        raise MessageError("сообщение не найдено", 404)
+    await db.commit()
 
 
 async def _recipient(db: AsyncSession, user_id: int, message_id: int) -> MessageRecipient:

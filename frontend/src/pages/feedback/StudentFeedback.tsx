@@ -1,4 +1,5 @@
 import { ContextHelp } from '../../ContextHelp'
+import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../ArchiveControls'
 import { useState, type FormEvent } from 'react'
 import { CheckCircle2, FileText, Paperclip, RefreshCw, Send } from 'lucide-react'
 
@@ -27,31 +28,41 @@ type StudentFeedbackProps = {
 
 export function StudentFeedback({ profile, certificateMode, mine, updates, onMarkSeen, onOrderCertificate, onOpenFeedback }: StudentFeedbackProps) {
   const [tab, setTab] = useState<Tab>('write')
+  const [archived, setArchived] = useState(false)
+  const archive = useArchive('feedback')
   const showTab = (next: Tab) => {
     setTab(next)
+    setArchived(false)
     if (certificateMode) onOpenFeedback()
   }
 
   return (
     <section className="feedback-screen">
+      {!certificateMode && <div className="archive-heading">
+        <h2>{archived ? 'Архив обращений и справок' : 'Обращения и справки'}</h2>
+        <ArchiveToggle archived={archived} onToggle={() => { setArchived(!archived); setTab('mine'); void mine.refetch() }} />
+      </div>}
+      <ArchiveResult mutation={archive} />
       {certificateMode
         ? <ContextHelp ids={['certificate']} label="Как заказать справку" />
         : <ContextHelp ids={['feedback']} label="Как отправить обращение" />}
-      {!certificateMode && (
+      {!certificateMode && !archived && (
         <button type="button" className="button button-secondary full certificate-action" onClick={onOrderCertificate}>
           <FileText size={18} />Заказать справку
         </button>
       )}
-      <div className="segmented">
+      {!archived && <div className="segmented">
         <button className={!certificateMode && tab === 'write' ? 'active' : ''} onClick={() => showTab('write')}>Написать</button>
         <button className={!certificateMode && tab === 'mine' ? 'active' : ''} onClick={() => { showTab('mine'); void mine.refetch() }}>
           Мои обращения{updates.size ? ` · ${updates.size}` : ''}
         </button>
-      </div>
+      </div>}
 
-      {certificateMode ? <CertificateForm profile={profile} onShowMine={() => showTab('mine')} /> : tab === 'write'
+      {certificateMode ? <CertificateForm profile={profile} onShowMine={() => showTab('mine')} /> : tab === 'write' && !archived
         ? <FeedbackForm profile={profile} onShowMine={() => setTab('mine')} />
-        : <MyFeedbackList items={mine.data} loading={mine.isLoading} error={mine.error} onRetry={() => mine.refetch()}
+        : <MyFeedbackList items={mine.data?.filter((item) => Boolean(item.archived) === archived)} loading={mine.isLoading}
+            error={mine.error} onRetry={() => mine.refetch()} archived={archived}
+            archivePending={archive.isPending} onArchive={(id) => archive.mutate({ id, archived: !archived })}
             updates={updates} onMarkSeen={onMarkSeen} />}
     </section>
   )
@@ -99,7 +110,7 @@ function FeedbackForm({ profile, onShowMine }: { profile: StudentProfile; onShow
     return (
       <div className="screen-card selection-screen feedback-sent">
         <span className="feedback-sent-icon"><CheckCircle2 size={22} /></span>
-        <h1>Обращение №{sent.id} отправлено</h1>
+        <h1>Обращение отправлено</h1>
         <p className="muted">
           Адресат: {sent.kind_title}. Ответ появится в разделе «Мои обращения» вашего аккаунта Moodle
           {isEmail(contact) ? ' и придёт на почту' : ''}.
@@ -239,7 +250,7 @@ function CertificateForm({ profile, onShowMine }: { profile: StudentProfile; onS
     return (
       <div className="screen-card selection-screen feedback-sent">
         <span className="feedback-sent-icon"><CheckCircle2 size={22} /></span>
-        <h1 role="status">Справка заказана · №{orderId}</h1>
+        <h1 role="status">Справка заказана</h1>
         <p className="muted">
           Следите за статусом и ответом методиста в разделе «Мои обращения»{isEmail(email) ? '. Ответ придёт и на почту' : ''}.
         </p>
@@ -363,6 +374,9 @@ function MyFeedbackList({
   onRetry,
   updates,
   onMarkSeen,
+  archived,
+  archivePending,
+  onArchive,
 }: {
   items?: MyFeedback[]
   loading: boolean
@@ -370,6 +384,9 @@ function MyFeedbackList({
   onRetry: () => void
   updates: ReadonlyMap<number, string>
   onMarkSeen: (item: MyFeedback) => void
+  archived: boolean
+  archivePending: boolean
+  onArchive: (id: number) => void
 }) {
   if (loading && !items) return <div className="state-note">Загружаем обращения…</div>
   if (error && !items) {
@@ -381,7 +398,7 @@ function MyFeedbackList({
     )
   }
   if (!items?.length) {
-    return <div className="empty-day">Здесь появятся ваши обращения и ответы на них.</div>
+    return <div className="empty-day">{archived ? 'Архив обращений и справок пуст.' : 'Здесь появятся ваши обращения и ответы на них.'}</div>
   }
 
   return (
@@ -397,7 +414,10 @@ function MyFeedbackList({
                 : <span>{item.kind_title}</span>}
               <time dateTime={item.created_at}>{feedbackDate(item.created_at)}</time>
             </div>
-            <span className={`badge feedback-status-${item.status}`}>{STATUS_TITLES[item.status]}</span>
+            <div className="archive-card-meta">
+              <span className={`badge feedback-status-${item.status}`}>{STATUS_TITLES[item.status]}</span>
+              <ArchiveAction compact archived={archived} busy={archivePending} onClick={() => onArchive(item.id)} />
+            </div>
           </div>
           {item.kind === 'certificate' && item.purpose && (
             <dl className="feedback-meta">

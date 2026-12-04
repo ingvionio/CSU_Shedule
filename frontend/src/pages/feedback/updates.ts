@@ -26,6 +26,7 @@ export function useFeedbackUpdates(studentId: number | null, items: MyFeedback[]
   const updates = new Map<number, string>()
   if (studentId !== null) {
     for (const item of items ?? []) {
+      if (item.archived) continue
       const label = feedbackUpdate(item, seen[item.id])
       if (label) updates.set(item.id, label)
     }

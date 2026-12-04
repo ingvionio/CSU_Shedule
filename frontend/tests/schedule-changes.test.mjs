@@ -55,6 +55,7 @@ test('automatic messages are hidden by default and the switch changes the query'
   const state = states()
   let include
   const { AdminMessages } = load('../src/pages/admin/AdminMessages.tsx', {
+    '../../ArchiveControls': { useArchive: () => ({}), ArchiveToggle: () => null, ArchiveAction: () => null, ArchiveResult: () => null },
     react: state.hooks,
     '../../ContextHelp': { ContextHelp: () => null }, './helpContent': { adminHelpItems: [] },
     '../../api/client': { ApiError: class extends Error {} },

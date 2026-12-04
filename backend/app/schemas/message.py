@@ -36,6 +36,7 @@ class MessageIn(BaseModel):
 
 
 class InboxMessageOut(BaseModel):
+    archived: bool = False
     id: int
     title: str
     body: str
@@ -62,6 +63,7 @@ class PushStatsOut(BaseModel):
 
 
 class AdminMessageOut(BaseModel):
+    archived: bool = False
     id: int
     title: str
     body: str

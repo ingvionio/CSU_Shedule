@@ -596,6 +596,8 @@ async def test_reply_with_scan_reaches_student_mail_and_app(client, admin_header
     order = {**CERTIFICATE, "delivery": "scan", "email": "student@mail.ru"}
     order_id = (await client.post("/api/v1/feedback", json=order, headers=send.headers)).json()["id"]
     path = f"/api/v1/admin/feedback/{order_id}/replies/files"
+    archive_path = f"/api/v1/feedback/mine/{order_id}/archive"
+    assert (await client.put(archive_path, json={"archived": True}, headers=send.headers)).status_code == 204
     pdf = b"%PDF-1.4 scan"
     files = [("files", ("..\\Справка Петров.pdf", pdf, "text/html")),
              ("files", ("фото.JPG", b"\xff\xd8jpeg", "image/jpeg"))]
@@ -622,6 +624,10 @@ async def test_reply_with_scan_reaches_student_mail_and_app(client, admin_header
     ]
 
     [mine] = (await client.get("/api/v1/feedback/mine", headers=send.headers)).json()
+    assert mine["archived"] is False
+    for archived in [True, False]:
+        assert (await client.put(archive_path, json={"archived": archived}, headers=send.headers)).status_code == 204
+        assert (await client.get("/api/v1/feedback/mine", headers=send.headers)).json() == [{**mine, "archived": archived}]
     attachment_id = mine["replies"][0]["attachments"][0]["id"]
     download = await client.get(f"/api/v1/feedback/attachments/{attachment_id}", headers=send.headers)
     assert download.status_code == 200 and download.content == pdf
