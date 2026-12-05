@@ -133,3 +133,127 @@ def test_room_number_struck_without_repeated_prefix(tmp_path):
     row = parsed.rows[0]
     assert row.room == "122б" and row.original == {"room": "132а"}
     assert row.teacher == "Шепталин А.Г."
+
+
+def test_four_rows_single_line_subject_and_separate_details(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БАЗЫ И ХРАНИЛИЩА ДАННЫХ", "(ЭКЗАМЕН)",
+                              "БАРАБАНЩИКОВ И.В., СТ.ПРЕПОДАВАТЕЛЬ", "10:00, АУД. 132")}),
+    ]), date(2025, 9, 1))
+    assert parsed.warnings == []
+    row, = parsed.rows
+    assert row.event_type == "exam"
+    assert row.subject == "Базы и хранилища данных"
+    assert row.teacher == "Барабанщиков И.В., Ст.Преподаватель"
+    assert row.start_time == time(10) and row.room == "132"
+
+
+def test_four_rows_two_line_subject_and_adjacent_dates(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("УПРАВЛЕНИЕ ИТ-ПРОЕКТАМИ И", "ЖИЗНЕННЫМ ЦИКЛОМ ПО",
+                              "(ЭКЗАМЕН)", "ВОРОБЬЕВ В.И., ПУЩЕВ А.А., 18:00, АУД. 132")}),
+        (28, "16 ЯНВАРЯ", {2: ("БД", "(КОНСУЛЬТАЦИЯ)", "ШЕПТАЛИН А.Г.", "9.40, АУД. А-13")}),
+    ]), date(2025, 9, 1))
+    assert parsed.warnings == []
+    first, second = parsed.rows
+    assert first.subject == "Управление ИТ-проектами и жизненным циклом ПО"
+    assert first.event_type == "exam" and first.date == date(2026, 1, 15)
+    assert first.teacher == "Воробьев В.И., Пущев А.А."
+    assert first.start_time == time(18) and first.room == "132"
+    assert second.subject == "БД" and second.event_type == "consultation"
+    assert second.date == date(2026, 1, 16)
+    assert second.teacher == "Шепталин А.Г."
+    assert second.start_time == time(9, 40) and second.room == "А-13"
+
+
+@pytest.mark.parametrize("value", [time(10, 15), datetime(2026, 1, 15, 10, 15)])
+@pytest.mark.parametrize("struck", [False, True])
+def test_four_rows_excel_time(tmp_path, value, struck):
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    payload = grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БД", "(ЭКЗАМЕН)", "ШЕПТАЛИН А.Г.", value)}),
+    ])
+    book = load_workbook(BytesIO(payload))
+    book.active["B26"].font = Font(strike=struck)
+    path = tmp_path / "time.xlsx"
+    book.save(path)
+    book.close()
+    parsed = parse_workbook(path.read_bytes(), date(2025, 9, 1))
+    assert parsed.warnings == []
+    row, = parsed.rows
+    assert row.teacher == "Шепталин А.Г."
+    assert row.start_time == (None if struck else time(10, 15))
+    assert row.original == ({"start_time": "10:15"} if struck else None)
+
+
+def test_four_rows_struck_details_from_multiple_lines(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БД", "(ЭКЗАМЕН)", CellRichText(
+            "ШЕПТАЛИН А.Г., ", TextBlock(InlineFont(strike=True), "10:00"), "11:00"),
+            CellRichText("АУД. ", TextBlock(InlineFont(strike=True), "132А"), "122Б"))}),
+    ]), date(2025, 9, 1))
+    assert parsed.warnings == []
+    row, = parsed.rows
+    assert row.teacher == "Шепталин А.Г."
+    assert row.start_time == time(11) and row.room == "122б"
+    assert row.original == {"start_time": "10:00", "room": "132а"}
+
+
+def test_four_rows_without_type_uses_first_nonempty_line(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: (None, "БД", "ШЕПТАЛИН А.Г.", "10:00, АУД. 132")}),
+        (28, "16 ЯНВАРЯ", {}),
+    ]), date(2025, 9, 1))
+    row, = parsed.rows
+    assert row.subject == "БД" and row.event_type == "other"
+    assert row.teacher == "Шепталин А.Г."
+    assert row.start_time == time(10) and row.room == "132"
+    assert len(parsed.warnings) == 1 and "Вид события не найден" in parsed.warnings[0].reason
+
+
+def test_four_rows_uses_first_recognized_type(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БД (ЭКЗАМЕН)", "(КОНСУЛЬТАЦИЯ)", "ШЕПТАЛИН А.Г.", "10:00")}),
+    ]), date(2025, 9, 1))
+    row, = parsed.rows
+    assert row.subject == "БД" and row.event_type == "exam"
+    assert row.teacher == "(Консультация), Шепталин А.Г."
+    assert row.start_time == time(10)
+    assert parsed.warnings == []
+
+
+@pytest.mark.parametrize("details, expected_time, expected_room, warns", [
+    ("10:00, АУД.326/ 12:00, АУД.132", None, None, True),
+    ("10:00, АУД.326/ 10:00, АУД.132", time(10), None, True),
+    ("10:00, АУД.132/ 12:00, АУД.132", None, "132", True),
+    ("10:00, АУД.132/ 10:00, АУД.132", time(10), "132", False),
+    ("10:00, АУД.326/132", time(10), None, True),
+    ("10:00, АУД.326, 12:00, АУД.132", None, None, True),
+    ("10:00, АУД.132", time(10), "132", False),
+])
+def test_four_rows_subgroups_do_not_guess_details(tmp_path, details, expected_time, expected_room, warns):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("1С-ПРЕДПРИЯТИЕ/ ТЕХНОЛОГИИ ПРИКЛАДНОГО ПРОГРАММИРОВАНИЯ",
+                              "(ЭКЗАМЕН)", "ИВАНОВ И.И./ ПЕТРОВ П.П.", details)}),
+    ]), date(2025, 9, 1))
+    row, = parsed.rows
+    assert row.subject == "1С-предприятие/ технологии прикладного программирования"
+    assert row.teacher == "Иванов И.И./ Петров П.П."
+    assert row.start_time == expected_time and row.room == expected_room
+    assert len(parsed.warnings) == int(warns)
+    if warns:
+        assert parsed.warnings[0].reason == "две подгруппы в ячейке — проверьте время и аудиторию"
+
+
+def test_subgroup_subject_with_details_on_separate_lines(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БД/ SQL (ЭКЗАМЕН)", "ИВАНОВ И.И.",
+                              "10:00, АУД.326", "12:00, АУД.132")}),
+    ]), date(2025, 9, 1))
+    row, = parsed.rows
+    assert row.subject == "БД/ SQL" and row.teacher == "Иванов И.И."
+    assert row.start_time is row.room is None
+    assert len(parsed.warnings) == 1
+    assert parsed.warnings[0].reason == "две подгруппы в ячейке — проверьте время и аудиторию"
