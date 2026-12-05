@@ -88,9 +88,11 @@ test('group search sends the spelling to the server and renders its display name
     .props.onChange({ target: { value: 'МПИ 101' } })
   tree = h.render()
   assert.equal(h.searchQuery(), 'МПИ 101')
-  const select = find(tree, node => node.type === 'select')
-  assert.match(renderToStaticMarkup(select), /ИТ1-ПИм-11 \(МПИ-11\)/)
-  assert.doesNotMatch(renderToStaticMarkup(select), /ПрИб|ПИ 201/)
+  // Найденное — списком под полем поиска; выпадающий список групп не фильтруется.
+  const results = find(tree, node => node.props?.['aria-label'] === 'Найденные группы')
+  assert.match(renderToStaticMarkup(results), /ИТ1-ПИм-11 \(МПИ-11\)/)
+  assert.doesNotMatch(renderToStaticMarkup(results), /ПрИб|ПИ 201/)
+  assert.match(renderToStaticMarkup(find(tree, node => node.type === 'select')), /ПИ 201/)
 })
 
 test('group search keeps spelling variants on the server and uses a separate query cache', async () => {
