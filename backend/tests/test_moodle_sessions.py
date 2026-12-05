@@ -80,6 +80,8 @@ async def test_refresh_redetects_profile_group_with_one_profile_fetch(login, mon
                                                                  MessageRecipient.user_id == user_id))
         assert (attached is not None) is (not late_logout)
         assert (await db.get(Group, group_id)).name == ("МПИ 101" if late_logout else "ИТ1-ПИм-11")
+        # SQLite в тестах не каскадит удаление и переиспользует id сообщения — чистим получателей явно.
+        await db.execute(delete(MessageRecipient).where(MessageRecipient.message_id == message_id))
         await db.execute(delete(Message).where(Message.id == message_id))
         await db.execute(delete(Group).where(Group.id == group_id))
         await db.commit()

@@ -560,3 +560,20 @@ export type ProductEvent = {
 }
 
 export type ProductUserEvents = { items: ProductEvent[]; next_before: number | null }
+
+export type Deadline = {
+  id: number
+  title: string
+  kind: 'due' | 'close' | 'other'
+  kind_text: string
+  course: string | null
+  date: string
+  time: string
+  overdue: boolean
+  url: string | null
+}
+
+export type DeadlineList = {
+  status: 'ok' | 'session_expired' | 'unavailable'
+  items: Deadline[]
+}

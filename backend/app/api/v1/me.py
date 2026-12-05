@@ -11,9 +11,11 @@ from app.api.v1.auth import profile_out
 from app.core.db import get_db
 from app.core.security import require_student
 from app.models import User
+from app.schemas.deadlines import DeadlineList
 from app.schemas.schedule import DayOut
 from app.schemas.student import MeOut, PushSubscriptionIn, PushSubscriptionOut
 from app.services import messages as messages_service
+from app.services import moodle_deadlines
 from app.services import product_events
 from app.services import push as push_service
 from app.services import schedule as schedule_service
@@ -27,6 +29,20 @@ async def current_student(user_id: int = Depends(require_student), db: AsyncSess
         return await students_service.get_student(db, user_id)
     except students_service.StudentError as error:
         raise HTTPException(error.status_code, str(error)) from error
+
+
+@router.get("/deadlines", response_model=DeadlineList, summary="Личные дедлайны Moodle")
+async def deadlines(
+    start: date, end: date,
+    user: User = Depends(current_student),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> DeadlineList:
+    if end < start or (end - start).days + 1 > 42:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Диапазон должен составлять от 1 до 42 дней")
+    user_id = user.id
+    # Чтение профиля в зависимости тоже открывает транзакцию; завершаем её до сети.
+    await db.rollback()
+    return await moodle_deadlines.fetch_deadlines(user_id, start, end)
 
 
 @router.get("", response_model=MeOut, summary="Профиль и число непрочитанных")

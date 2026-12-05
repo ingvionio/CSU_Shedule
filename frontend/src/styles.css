@@ -356,6 +356,28 @@ h1 { margin-top: 7px; font-size: 24px; line-height: 1.16; letter-spacing: -.045e
 .grid-day b { font-size: 11px; }
 .grid-day span { color: var(--muted); font-size: 10px; }
 .grid-day.today span { color: var(--primary); font-weight: 800; }
+.grid-day:has(.deadline-mark) { padding-block: 6px; }
+.deadline-mark { border: 0; border-radius: 6px; padding: 4px 5px; background: var(--accent-soft); color: var(--primary); font-size: 10px; font-weight: 700; white-space: nowrap; }
+.deadline-mark.overdue, .deadline-overdue { background: var(--warning-mark); color: var(--warning-text); }
+.date-cell { position: relative; }
+.date-cell .deadline-dot { position: absolute; bottom: 4px; left: calc(50% - 3px); width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+.date-cell .deadline-dot.overdue { background: var(--warning-text); }
+.date-cell.active.today .deadline-dot { background: var(--on-fill); }
+.date-cell.active.today .deadline-dot.overdue { background: var(--warning-mark); }
+.deadline-day-block { margin-block: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.deadline-day-block h2 { margin: 0 0 12px; font-size: 16px; }
+.deadline-list { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.deadline-item { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.deadline-item:last-child { padding-bottom: 0; border-bottom: 0; }
+.deadline-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 12px; }
+.deadline-meta time { color: var(--text); font-weight: 700; }
+.deadline-overdue { padding: 2px 5px; border-radius: 4px; font-size: 11px; }
+.deadline-title { max-width: 100%; overflow-wrap: anywhere; font-size: 14px; }
+.deadline-course { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.deadline-session-note { font-size: 12px; }
+.deadline-dialog { width: min(100%, 480px); }
+.deadline-dialog h2 { margin: 0; padding-right: 28px; }
+.deadline-dialog > p { margin: 0 0 4px; }
 .grid-time { position: sticky; left: 0; z-index: 2; display: flex; align-items: flex-start; justify-content: center; padding-top: 9px; background: var(--surface); color: var(--muted); font-size: 10px; }
 .grid-cell { background: var(--surface); }
 .current-time-track { position: relative; z-index: 5; min-width: 0; pointer-events: none; }

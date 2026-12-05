@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'r
 
 import { WeekGrid } from './ScheduleComponents'
 import { ContextHelp } from './ContextHelp'
+import { DeadlineDialog } from './MoodleDeadlines'
 import { readCache, writeCache } from './api/cache'
 
 const rowHeightKey = 'week-row-height'
@@ -22,6 +23,7 @@ function touchPosition(touches: TouchList) {
 }
 
 export function StudentWeekGrid(props: ComponentProps<typeof WeekGrid>) {
+  const [deadlineDate, setDeadlineDate] = useState<string | null>(null)
   const wrapper = useRef<HTMLElement>(null)
   const slider = useRef<HTMLInputElement>(null)
   const sliderId = useId()
@@ -128,7 +130,10 @@ export function StudentWeekGrid(props: ComponentProps<typeof WeekGrid>) {
         </div>
         )}
       </div>
-      <WeekGrid {...props} fullWidthTimeLine />
+      <WeekGrid {...props} fullWidthTimeLine onDeadlinesClick={setDeadlineDate} />
+      {deadlineDate && !!props.deadlinesByDate?.get(deadlineDate)?.length && (
+        <DeadlineDialog date={deadlineDate} items={props.deadlinesByDate.get(deadlineDate)!} onClose={() => setDeadlineDate(null)} />
+      )}
     </section>
   )
 }
