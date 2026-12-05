@@ -288,6 +288,8 @@ export type InboxMessage = {
   requires_ack: boolean
   /** Не прочитано, а у важных — не подтверждено. */
   is_unread: boolean
+  /** Куда ведёт сообщение: `feedback/mine` — ответ на обращение. */
+  link?: string | null
 }
 
 export type Inbox = {

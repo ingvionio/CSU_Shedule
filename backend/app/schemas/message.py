@@ -47,6 +47,8 @@ class InboxMessageOut(BaseModel):
     requires_ack: bool
     # Непрочитано, а для важных — не подтверждено.
     is_unread: bool
+    # Куда перейти из сообщения: `feedback/mine` — к ответам на обращения.
+    link: str | None = None
 
 
 class InboxOut(BaseModel):
