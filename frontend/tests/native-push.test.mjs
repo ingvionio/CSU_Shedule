@@ -52,13 +52,18 @@ function harness(saved = null) {
 
 test('native detection uses server config, permission and saved subscription', async () => {
   const h = harness()
-  assert.equal(await h.detectNativePush(), 'off')
+  assert.equal(JSON.stringify(await h.detectNativePush()), JSON.stringify({ state: 'off', permission: 'granted' }))
+  for (const permission of ['prompt', 'prompt-with-rationale']) {
+    h.permission(permission)
+    assert.equal(JSON.stringify(await h.detectNativePush()), JSON.stringify({ state: 'off', permission: 'prompt' }))
+  }
+  h.permission('granted')
   h.cache.set('push-subscription-id', 4)
-  assert.equal(await h.detectNativePush(), 'on')
+  assert.equal((await h.detectNativePush()).state, 'on')
   h.permission('denied')
-  assert.equal(await h.detectNativePush(), 'denied')
+  assert.equal((await h.detectNativePush()).state, 'denied')
   h.api.pushConfig = async () => ({ fcm: false })
-  assert.equal(await h.detectNativePush(), 'unconfigured')
+  assert.equal((await h.detectNativePush()).state, 'unconfigured')
 })
 
 test('enable requests permission, registers after listeners and saves the FCM subscription', async () => {
