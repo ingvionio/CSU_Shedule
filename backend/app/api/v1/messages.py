@@ -45,6 +45,7 @@ def _inbox_out(recipient: MessageRecipient) -> InboxMessageOut:
         requires_ack=messages_service.requires_ack(message),
         is_unread=messages_service.is_unread(message, recipient),
         archived=recipient.archived,
+        link=message.link,
     )
 
 

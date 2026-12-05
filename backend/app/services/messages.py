@@ -96,7 +96,9 @@ async def _matching_users(db: AsyncSession, target: dict) -> list[User]:
     return list((await db.scalars(query)).unique().all())
 
 
-async def create_message(db: AsyncSession, data: MessageIn, admin: str, now: datetime | None = None, *, commit: bool = True) -> Message:
+async def create_message(
+    db: AsyncSession, data: MessageIn, admin: str, now: datetime | None = None, *, commit: bool = True, link: str | None = None,
+) -> Message:
     """Сохраняет сообщение, получателей и очередь push одной транзакцией."""
     now = now or datetime.now(timezone.utc)
     target = data.target.model_dump(exclude_defaults=True)
@@ -111,6 +113,7 @@ async def create_message(db: AsyncSession, data: MessageIn, admin: str, now: dat
         importance=data.importance,
         target=target,
         created_by=admin,
+        link=link,
         sent_at=now,
     )
     db.add(message)

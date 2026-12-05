@@ -24,10 +24,12 @@ type StudentFeedbackProps = {
   onMarkSeen: (item: MyFeedback) => void
   onOrderCertificate: () => void
   onOpenFeedback: () => void
+  /** С какой вкладки начать: из сообщения об ответе — сразу «Мои обращения». */
+  initialTab?: Tab
 }
 
-export function StudentFeedback({ profile, certificateMode, mine, updates, onMarkSeen, onOrderCertificate, onOpenFeedback }: StudentFeedbackProps) {
-  const [tab, setTab] = useState<Tab>('write')
+export function StudentFeedback({ profile, certificateMode, mine, updates, onMarkSeen, onOrderCertificate, onOpenFeedback, initialTab = 'write' }: StudentFeedbackProps) {
+  const [tab, setTab] = useState<Tab>(initialTab)
   const [archived, setArchived] = useState(false)
   const archive = useArchive('feedback')
   const showTab = (next: Tab) => {

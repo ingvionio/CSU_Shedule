@@ -31,6 +31,8 @@ from app.models import (
     User,
 )
 from app.schemas.feedback import CertificateRequestIn, FeedbackIn, FeedbackSubmission, FeedbackUpdateIn, RecipientUpdateIn
+from app.schemas.message import MessageIn, TargetIn
+from app.services import messages as messages_service
 
 KIND_TITLES: dict[str, str] = {
     FeedbackKind.DEV.value: "Разработчики",
@@ -218,6 +220,36 @@ def _enqueue_to_recipient(db: AsyncSession, message: FeedbackMessage) -> list[Em
     ]
     db.add_all(items)
     return items
+
+
+# Кто ответил — для сообщения во входящих («Не распределено» студенту не показываем).
+ANSWER_AUTHORS: dict[str, str] = {
+    FeedbackKind.DEV.value: "Разработчики",
+    FeedbackKind.METHODIST.value: "Методист",
+    FeedbackKind.DEANERY.value: "Деканат",
+}
+INBOX_LINK = "feedback/mine"
+
+
+async def _notify_author(db: AsyncSession, message: FeedbackMessage, reply: FeedbackReply) -> None:
+    """Кладёт ответ во входящие автора (колокольчик); push уйдёт, если уведомления включены."""
+    if message.author_id is None:
+        return
+    is_certificate = message.kind == FeedbackKind.CERTIFICATE.value
+    what = "заявку на справку" if is_certificate else "обращение"
+    who = ANSWER_AUTHORS.get(recipient_kind(message.kind), "Сотрудник института")
+    parts = [f"{who}: {reply.text}" if reply.text else f"{who} прислал файл."]
+    if reply.attachments:
+        parts.append("Во вложении: " + ", ".join(item.filename for item in reply.attachments))
+    body = "\n\n".join(parts)
+    if len(body) > 8000:
+        body = body[:7999] + "…"
+    await messages_service.create_message(
+        db,
+        MessageIn(title=f"Ответ на {what} №{message.id}", body=body,
+                  target=TargetIn(type="students", user_ids=[message.author_id])),
+        "system", commit=False, link=INBOX_LINK,
+    )
 
 
 def _enqueue_answer(db: AsyncSession, message: FeedbackMessage, reply: FeedbackReply) -> list[EmailOutbox]:
@@ -472,6 +504,7 @@ async def add_reply(
     await db.flush()
 
     outbox = _enqueue_answer(db, message, reply)
+    await _notify_author(db, message, reply)
     await db.commit()
     # Перечитываем переписку целиком: у ответов после commit нужны и файлы.
     message = await db.scalar(

@@ -1,7 +1,7 @@
 import { ContextHelp } from '../../ContextHelp'
 import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../ArchiveControls'
 import { useEffect, useState } from 'react'
-import { BellOff, CheckCircle2, RefreshCw, UserRound, X } from 'lucide-react'
+import { BellOff, CheckCircle2, MessageSquareText, RefreshCw, UserRound, X } from 'lucide-react'
 
 import { usePush, type PushState } from '../../api/push'
 import { useInbox, useInboxMutations } from '../../api/queries'
@@ -14,9 +14,11 @@ type StudentMessagesProps = {
   requestedId: number | null
   /** Запрос из уведомления исполнен: иначе окно открывалось бы при каждом заходе во вкладку. */
   onRequestHandled: () => void
+  /** Переход к ответам на обращения из сообщения со ссылкой `feedback/mine`. */
+  onOpenFeedback: () => void
 }
 
-export function StudentMessages({ requestedId, onRequestHandled }: StudentMessagesProps) {
+export function StudentMessages({ requestedId, onRequestHandled, onOpenFeedback }: StudentMessagesProps) {
   const session = useStudentSession()
   const inbox = useInbox(session !== null)
   const [openId, setOpenId] = useState<number | null>(requestedId)
@@ -57,7 +59,7 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
       )}
       {inbox.isLoading && !inbox.data && <div className="state-note">Загружаем сообщения…</div>}
       {items?.length === 0 && (
-        <div className="empty-day">{archived ? 'Архив сообщений пуст.' : 'Здесь появятся сообщения от методиста и деканата.'}</div>
+        <div className="empty-day">{archived ? 'Архив сообщений пуст.' : 'Здесь появятся сообщения от методиста и деканата, изменения расписания и ответы на ваши обращения.'}</div>
       )}
 
       <div className="feedback-list">
@@ -80,7 +82,7 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
         ))}
       </div>
 
-      {opened && <MessageDialog item={opened} onClose={() => setOpenId(null)} />}
+      {opened && <MessageDialog item={opened} onClose={() => setOpenId(null)} onOpenFeedback={onOpenFeedback} />}
     </section>
   )
 }
@@ -121,7 +123,7 @@ function MessageBadge({ item }: { item: InboxMessage }) {
   return null
 }
 
-function MessageDialog({ item, onClose }: { item: InboxMessage; onClose: () => void }) {
+function MessageDialog({ item, onClose, onOpenFeedback }: { item: InboxMessage; onClose: () => void; onOpenFeedback: () => void }) {
   const { open, acknowledge } = useInboxMutations()
   const [error, setError] = useState('')
 
@@ -152,6 +154,11 @@ function MessageDialog({ item, onClose }: { item: InboxMessage; onClose: () => v
           : <button className="button button-primary full" disabled={acknowledge.isPending} onClick={confirm}>
             <CheckCircle2 size={16} />{acknowledge.isPending ? 'Отправляем…' : 'Ознакомлен'}
           </button>)}
+        {item.link === 'feedback/mine' && (
+          <button className="button button-secondary full" onClick={onOpenFeedback}>
+            <MessageSquareText size={16} />Открыть обращение
+          </button>
+        )}
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>
     </div>
