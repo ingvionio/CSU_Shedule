@@ -135,4 +135,81 @@
 
 ## Отчёт
 
-(заполняет исполнитель)
+Сделано:
+
+- Добавлен `MoodleClient.get_action_events`: страницы по 50 событий,
+  `aftereventid`, не больше четырёх страниц; некорректная структура AJAX-ответа
+  обрабатывается как ошибка Moodle.
+- Добавлены схемы `Deadline` / `DeadlineList`, сервис `fetch_deadlines` и
+  `GET /api/v1/me/deadlines` с `current_student` и диапазоном 1–42 дня
+  включительно. Сервис расшифровывает сохранённую сессию, переводит время в
+  UTC+5, отбирает события диапазона, объединяет только одинаковые `id`,
+  сортирует по исходному времени и `id`, проверяет HTTPS и хост ссылок.
+- Успешные ответы кэшируются в памяти на 5 минут по пользователю и диапазону;
+  активность сессии проверяется и перед выдачей кэша. Ошибки не кэшируются,
+  сессия не отзывается, события и тексты исключений не попадают в лог.
+  Транзакция чтения профиля в API и сессия чтения в сервисе завершаются до сети.
+  В мок-режиме возвращаются три вымышленных события без обращения к Moodle.
+- `LOCAL_TZ` вынесен в `app/core/local_time.py`, используется также статистикой.
+  Изменений схемы БД и миграций нет.
+- Добавлены клиент API и `useDeadlines`, метки с числом и диалог в «Неделе»,
+  точки дат и список над занятиями в «На день». Общий список показывает
+  время, вид, название, обрезанный курс, просрочку и разрешённую ссылку.
+  Диалог закрывается кнопкой, Esc и нажатием на фон, удерживает фокус и
+  возвращает его при закрытии. Использованы переменные светлой и тёмной тем.
+  Без студенческой сессии запрос отключён и данные не передаются в интерфейс;
+  `session_expired` показан только тихой строкой в дневном режиме.
+- В справку добавлено «Откуда дедлайны», в локальный smoke-сервер — примеры.
+
+Файлы:
+
+- Бэкенд: `backend/app/core/local_time.py`, `backend/app/schemas/deadlines.py`,
+  `backend/app/services/moodle_deadlines.py`, `backend/app/services/moodle.py`,
+  `backend/app/services/product_stats.py`, `backend/app/api/v1/me.py`.
+- Фронт: `frontend/src/MoodleDeadlines.tsx`, `frontend/src/App.tsx`,
+  `frontend/src/ScheduleComponents.tsx`, `frontend/src/StudentWeekGrid.tsx`,
+  `frontend/src/api/types.ts`, `frontend/src/api/client.ts`,
+  `frontend/src/api/queries.ts`, `frontend/src/styles.css`,
+  `frontend/src/pages/helpContent.ts`.
+- Проверки: `backend/tests/test_moodle_deadlines.py` (19 сценариев),
+  `frontend/tests/moodle-deadlines.test.mjs` (6 тестов),
+  `frontend/tests/smoke_server.py`.
+
+Проверки:
+
+- Полный `.venv\Scripts\python -m pytest -q --basetemp=.pytest_cache/022`
+  из `backend` — **657 passed, 2 failed**. Все 19 новых сценариев проходят.
+  Падают известный `test_структура_ответа_недели` (лишнее в ожидании поле
+  `schedule_pending`) и существующий тест позднего выхода при продлении
+  Moodle-сессии; воспроизведение второго на исходном HEAD описано ниже.
+- Бэкенд, тематический прогон:
+  `.venv\Scripts\python -m pytest -q tests/test_moodle_deadlines.py tests/test_moodle.py tests/test_product_stats.py --basetemp=.pytest_cache/022-targeted`
+  из `backend` — **83 passed**. В том числе проверено отсутствие занятого
+  соединения БД во время сетевого запроса через настоящий эндпоинт.
+- `npm.cmd test` из `frontend` — **89 passed**.
+- `npm.cmd run build` из `frontend`: TypeScript прошёл; загрузка конфигурации
+  Vite через esbuild остановилась с `Cannot read directory "../../..": Access
+  is denied`. Повторный `npm.cmd run build -- --configLoader runner` —
+  **успешно**, включая service worker и PWA. Конфигурация и зависимости не менялись.
+- `git diff --check` — без ошибок пробелов.
+- Визуальная проверка не выполнена: инструмент браузера вернул
+  `The browser access host is unavailable`. Доступность диалога, закрытие,
+  фокус, метки, список, ссылки и статусы проверены компонентными тестами.
+
+Как проверить вручную: запустить приложение с `MOODLE_MOCK=true`, войти
+студентом и открыть оба режима расписания; в «Неделе» нажать метку дедлайнов,
+проверить закрытие Esc и кнопкой, затем повторить в тёмной теме.
+Для полностью вымышленного интерфейса после сборки можно запустить
+`backend\.venv\Scripts\python frontend/tests/smoke_server.py` из корня,
+открыть `http://127.0.0.1:4175` и войти как `fixture / fixture`.
+
+Новые зависимости и миграции: **нет**. Коммиты не создавались.
+
+Замечания вне задачи: существующий
+`tests/test_moodle_sessions.py::test_refresh_redetects_profile_group_with_one_profile_fetch[True]`
+падает на проверке отсутствия `MessageRecipient` при позднем выходе. Падение
+воспроизведено отдельно на исходном HEAD: экспорт `git archive HEAD backend`
+в `backend/.pytest_cache/022-baseline`, затем запуск
+`tests/test_moodle_sessions.py -x` исходным Python из `.venv` — **1 failed,
+1 passed**, та же строка 81. Этот код не исправлялся. Известный тест
+`test_структура_ответа_недели` также не менялся.

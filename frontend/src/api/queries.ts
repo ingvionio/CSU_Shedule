@@ -320,6 +320,17 @@ export function useHomework(enabled: boolean, start?: string, end?: string) {
   })
 }
 
+export function useDeadlines(enabled: boolean, start?: string, end?: string) {
+  const session = useStudentSession()
+  return useQuery({
+    queryKey: ['deadlines', session?.profile.id, start, end],
+    queryFn: () => asStudent((token) => api.deadlines(token, start!, end!)),
+    enabled: enabled && session !== null && Boolean(start && end),
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: true,
+  })
+}
+
 export function useHomeworkMutations() {
   const queryClient = useQueryClient()
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['homework'] })

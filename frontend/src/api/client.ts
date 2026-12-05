@@ -1,4 +1,5 @@
 import type {
+  DeadlineList,
   ExamKind, ExamInput, ExamEvent, ExamImportReport, ExamImportHistory,
   ImportHistory,
   SemesterImportReport,
@@ -120,6 +121,8 @@ async function downloadFile(path: string, token: string, filename: string): Prom
 }
 
 export const api = {
+  deadlines: (token: string, start: string, end: string) =>
+    request<DeadlineList>(`/me/deadlines?${new URLSearchParams({ start, end })}`, { token }),
   adminExams: (token: string, filters: { kind: string; course: string; group_id: string }) => {
     const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== ''))
     return request<ExamEvent[]>('/admin/exams?' + params, { token })

@@ -1,6 +1,7 @@
 import { ArrowLeft, Bell, CalendarDays, Clock3, Map as MapIcon, MapPin, Menu, MessageCircleQuestion, UserRound } from 'lucide-react'
 
 import type { Day, Lesson, MovePoint, TimeSlot, View } from './types'
+import type { Deadline } from './api/types'
 import type { ReactNode } from 'react'
 
 export function PersonalNotePreview({ body, onOpen }: { body: string; onOpen?: () => void }) {
@@ -296,6 +297,8 @@ export function WeekGrid({
   homeworkCounts,
   schedulePending = false,
   groupName,
+  deadlinesByDate,
+  onDeadlinesClick,
 }: {
   schedulePending?: boolean
   days: Day[]
@@ -309,6 +312,8 @@ export function WeekGrid({
   onEmptySlotClick?: (day: Day, slot: TimeSlot) => void
   notedKeys?: Set<string>
   homeworkCounts?: Map<string, number>
+  deadlinesByDate?: Map<string, Deadline[]>
+  onDeadlinesClick?: (date: string) => void
 }) {
   if (schedulePending) return <SchedulePending />
   const todayIndex = days.findIndex((day) => day.is_today)
@@ -381,6 +386,12 @@ export function WeekGrid({
           <div className={`grid-day ${day.is_today ? 'today' : ''}`} key={day.date}>
             <b>{WEEKDAY_SHORT[day.weekday - 1]}</b>
             <span>{dayNumber(day.date)}</span>
+            {!!deadlinesByDate?.get(day.date)?.length && (
+              <button type="button" className={`deadline-mark${deadlinesByDate.get(day.date)!.some(item => item.overdue) ? ' overdue' : ''}`}
+                onClick={() => onDeadlinesClick?.(day.date)}>
+                Дедлайны · {deadlinesByDate.get(day.date)!.length}
+              </button>
+            )}
           </div>
         ))}
 

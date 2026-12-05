@@ -4,10 +4,11 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { clearAdminSession, readAdminSession, readSelectedGroup, writeAdminSession, writeSelectedGroup } from './api/cache'
 import { ApiError, api } from './api/client'
-import { useCurrentWeek, useGroups, useHomework, useInbox, useMyFeedback, usePersonalNotes, useSchedule, useTimeSlots } from './api/queries'
+import { useCurrentWeek, useDeadlines, useGroups, useHomework, useInbox, useMyFeedback, usePersonalNotes, useSchedule, useTimeSlots } from './api/queries'
 import { logoutStudent, useStudentActivity, useStudentSession } from './api/student'
 import { BottomNav, DaySchedule, Header, PersonalNotePreview, dayNumber, weekRangeLabel } from './ScheduleComponents'
 import { StudentWeekGrid } from './StudentWeekGrid'
+import { DeadlineDayBlock, DeadlineDot } from './MoodleDeadlines'
 import { AdminLogin } from './pages/admin/AdminLogin'
 import { AdminFeedback, AdminFeedbackRecipients } from './pages/admin/AdminFeedback'
 import { AdminNavigation } from './pages/admin/AdminNavigation'
@@ -36,7 +37,7 @@ import { StudentMessages } from './pages/messages/StudentMessages'
 import { GroupHomeworkPanel } from './pages/homework/GroupHomeworkPanel'
 import { PersonalNoteDialog } from './pages/homework/PersonalNoteDialog'
 import { PushLaunchPrompt } from './PushLaunchPrompt'
-import type { GroupHomework, PersonalNote } from './api/types'
+import type { Deadline, GroupHomework, PersonalNote } from './api/types'
 import type { AdminSession, Day, Group, Lesson, StudentSession, View } from './types'
 
 type InboxPushEvent = { type: 'messages-updated' } | { type: 'open-message'; url: string }
@@ -139,6 +140,19 @@ export function App() {
   const currentWeek = useCurrentWeek()
   const schedule = useSchedule(groupId, weekNumber)
   const adminSchedule = useSchedule(adminGroupId, weekNumber)
+  // Дедлайны личные: показываем только на расписании своей группы, как домашку.
+  const ownGroup = studentSession !== null && groupId !== null && studentSession.profile.group_id === groupId
+  const deadlines = useDeadlines(ownGroup && (view === 'day' || view === 'week'),
+    schedule.data?.week.start_date, schedule.data?.week.end_date)
+  const deadlineData = ownGroup ? deadlines.data : undefined
+  const deadlinesByDate = new Map<string, Deadline[]>()
+  if (deadlineData?.status === 'ok') {
+    for (const item of deadlineData.items) {
+      const items = deadlinesByDate.get(item.date) ?? []
+      items.push(item)
+      deadlinesByDate.set(item.date, items)
+    }
+  }
 
   const homework = useHomework(
     studentSession !== null && groupId !== null && studentSession.profile.group_id === groupId,
@@ -711,6 +725,7 @@ export function App() {
                         onLessonClick={studentSession && personalNotes.isSuccess ? openNote : undefined}
                         notedKeys={studentSession ? new Set(notesByKey.keys()) : undefined}
                         homeworkCounts={studentSession ? homeworkCounts : undefined}
+                        deadlinesByDate={deadlinesByDate}
                       />
                     ) : (
                       <>
@@ -737,10 +752,14 @@ export function App() {
                               >
                                 <span>{day.is_today ? 'Сегодня' : WEEKDAY_SHORT[index]}</span>
                                 <strong>{dayNumber(day.date)}</strong>
+                                <DeadlineDot items={deadlinesByDate.get(day.date) ?? []} />
                               </button>
                             ))}
                           </div>
                         </div>
+                        {days[selectedDay] && (
+                          <DeadlineDayBlock data={deadlineData} date={days[selectedDay].date} />
+                        )}
                         {days[selectedDay] && (
                           <DaySchedule
                             schedulePending={week?.schedule_pending}

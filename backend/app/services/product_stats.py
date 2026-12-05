@@ -14,12 +14,12 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.local_time import LOCAL_TZ
 from app.services.group_names import parse_group_name
 
 from app.models import Group, Message, ProductEvent, PushSubscription, User
 from app.services import product_events as ev
 
-LOCAL_TZ = timezone(timedelta(hours=5), "Челябинск")
 MAX_PERIOD_DAYS = 731
 DEFAULT_PERIOD_DAYS = 30
 # «Заходил в этот день» — любое действие студента. Не считаются события, которые

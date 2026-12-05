@@ -268,9 +268,14 @@ class MoodleClient:
             data = resp.json()
             if isinstance(data, list) and len(data) > 0:
                 item = data[0]
+                if not isinstance(item, dict):
+                    raise MoodleError("Некорректный ответ AJAX службы Moodle", 502)
                 if item.get("error") is True:
-                    err = item.get("exception", {}).get("message", "Ошибка AJAX службы Moodle")
-                    errcode = item.get("exception", {}).get("errorcode", "")
+                    exception = item.get("exception")
+                    if not isinstance(exception, dict):
+                        raise MoodleError("Некорректная ошибка AJAX службы Moodle", 502)
+                    err = exception.get("message", "Ошибка AJAX службы Moodle")
+                    errcode = exception.get("errorcode", "")
                     if errcode == "servicerequireslogin":
                         raise MoodleAuthError("Сеанс Moodle завершён или истёк")
                     raise MoodleError(f"Ошибка службы Moodle: {err}")
@@ -292,6 +297,22 @@ class MoodleClient:
         if isinstance(data, dict) and "courses" in data:
             return data["courses"]
         return []
+
+    async def get_action_events(self, sesskey: str, time_from: int, time_to: int) -> list[dict[str, Any]]:
+        events: list[dict[str, Any]] = []
+        args = {"timesortfrom": time_from, "timesortto": time_to, "limitnum": 50}
+        for _ in range(4):
+            data = await self.call_ajax(sesskey, "core_calendar_get_action_events_by_timesort", args.copy())
+            if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+                raise MoodleError("Некорректный ответ календаря Moodle", 502)
+            page = data["events"]
+            if any(not isinstance(item, dict) or type(item.get("id")) is not int for item in page):
+                raise MoodleError("Некорректные события календаря Moodle", 502)
+            events.extend(page)
+            if len(page) < 50:
+                break
+            args["aftereventid"] = page[-1]["id"]
+        return events
 
     async def touch_session(self, sesskey: str) -> int:
         """Продлевает сессию и получает остаток её срока одним HTTP-запросом."""

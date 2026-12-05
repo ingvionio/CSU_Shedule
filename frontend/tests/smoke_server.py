@@ -20,6 +20,17 @@ WEEK = {'number': 11, 'parity': 'odd', 'start_date': '2026-11-09', 'end_date': '
 LESSON = {'id': 'l-1', 'note_key': 'fixture-note', 'start_time': '09:00', 'end_time': '10:30', 'slot': 1, 'subject': 'Тестовое занятие', 'type': {'code': 'lecture', 'name': 'Лекция'}, 'room': '331', 'teacher': 'Тестовый преподаватель', 'subgroup': None, 'status': 'regular', 'change': None}
 DATE = '2026-11-09'
 STAMP = DATE + 'T09:00:00Z'
+DEADLINES = {'status': 'ok', 'items': [
+    {'id': index + 1, 'title': title, 'kind': kind, 'kind_text': kind_text,
+     'course': 'Очень длинное название учебного курса для проверки обрезки в одну строку',
+     'date': DATE, 'time': hour, 'overdue': index == 2,
+     'url': 'https://eu.iit.csu.ru/mod/assign/view.php?id=1' if index == 0 else None}
+    for index, (title, kind, kind_text, hour) in enumerate([
+        ('Лабораторная работа', 'due', 'Срок сдачи', '12:00'),
+        ('Итоговый тест', 'close', 'Тест закрывается', '18:00'),
+        ('Практическое задание', 'due', 'Срок сдачи', '23:59'),
+    ])
+]}
 SLOTS = [{'number': i + 1, 'start_time': start, 'end_time': end} for i, (start, end) in enumerate(
     [('09:00', '10:30'), ('10:40', '12:10'), ('12:30', '14:00'), ('14:10', '15:40'), ('15:50', '17:20'), ('17:30', '19:00')])]
 MOVE = {'date': DATE, 'slot': 5, 'start_time': '15:50', 'end_time': '17:20'}
@@ -147,6 +158,7 @@ class Handler(SimpleHTTPRequestHandler):
             '/me': {**PROFILE, 'unread_count': int(MESSAGE['is_unread'])},
             '/me/messages': {'unread_count': int(MESSAGE['is_unread']), 'messages': [MESSAGE]},
             '/me/session-schedule': session_schedule(),
+            '/me/deadlines': DEADLINES,
             '/me/homework': {'can_edit': False, 'items': [HOMEWORK]}, '/me/notes': NOTES,
             '/push/config': {'public_key': None, 'fcm': False}, '/feedback/mine': FEEDBACK,
             '/lesson-types': [LESSON['type']], '/directions': [],
