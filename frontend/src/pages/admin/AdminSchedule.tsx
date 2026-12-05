@@ -308,7 +308,9 @@ export function AdminSchedule({
           <select
             id="admin-target-group"
             className="select-field"
-            value={groupId ?? ''}
+            // Выбранная группа может не попасть в результаты поиска: тогда честно
+            // показываем «Выберите группу», чтобы выбор найденной вызвал onChange.
+            value={groupId !== null && visibleGroups.some((group) => group.id === groupId) ? groupId : ''}
             onChange={(event) => chooseTargetGroup(Number(event.target.value))}
           >
             <option value="" disabled>Выберите группу</option>
