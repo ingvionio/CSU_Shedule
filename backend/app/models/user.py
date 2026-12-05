@@ -34,6 +34,9 @@ class User(Base):
     moodle_refresh_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     moodle_session_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     moodle_auth_error: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Группа задана вручную (`app.cli set-group`): вход через Moodle её не перезаписывает.
+    # Нужна, когда в Moodle группа устарела — например, студент перевёлся.
+    group_locked: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     # Хеш IP при первой регистрации — для защиты от спама
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
