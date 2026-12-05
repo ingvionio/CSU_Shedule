@@ -32,7 +32,7 @@ function harness() {
     if (name === '../../api/push') return { usePush: () => ({ state: pushState }) }
     if (name === '../../ContextHelp') return { ContextHelp: () => null }
     if (name === '../../ArchiveControls') return { useArchive: () => ({}), ArchiveToggle: () => null, ArchiveAction: () => null, ArchiveResult: () => null }
-    if (name === './labels') return { messageDate: value => value }
+    if (name === './labels') return { messageDate: value => value, messageTitle: item => item.title }
     return require(name)
   } })
   return {

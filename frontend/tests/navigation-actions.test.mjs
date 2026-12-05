@@ -38,6 +38,14 @@ const { Header, Brand, BottomNav } = load('../src/ScheduleComponents.tsx')
 const { Help } = load('../src/pages/Help.tsx')
 const feedbackProps = { mine: {}, updates: new Map(), onMarkSeen() {} }
 
+test('automatic feedback titles hide record IDs while authored titles stay intact', () => {
+  const { messageTitle } = load('../src/pages/messages/labels.ts')
+  assert.equal(messageTitle({ title: 'Ответ на обращение №42', link: 'feedback/mine' }), 'Ответ на обращение')
+  assert.equal(messageTitle({ title: 'Ответ на заявку на справку №17', created_by: 'system' }), 'Ответ на заявку на справку')
+  assert.equal(messageTitle({ title: 'Ответ на обращение №42', created_by: 'staff' }), 'Ответ на обращение №42')
+  assert.equal(messageTitle({ title: 'Аудитория №42', created_by: 'system' }), 'Аудитория №42')
+})
+
 test('header account action opens login; back arrow still replaces the logo', () => {
   let destination
   const onBack = () => { destination = 'back' }

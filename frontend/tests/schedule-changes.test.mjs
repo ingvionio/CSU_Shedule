@@ -59,7 +59,7 @@ test('automatic messages are hidden by default and the switch changes the query'
     react: state.hooks,
     '../../ContextHelp': { ContextHelp: () => null }, './helpContent': { adminHelpItems: [] },
     '../../api/client': { ApiError: class extends Error {} },
-    '../messages/labels': { IMPORTANCE_TITLES: { normal: 'Обычное' }, messageDate: () => '16 ноября' },
+    '../messages/labels': { IMPORTANCE_TITLES: { normal: 'Обычное' }, messageDate: () => '16 ноября', messageTitle: item => item.title },
     '../../api/queries': { useAdminMessages: (_, value) => {
       include = value
       return { data: value ? [{ id: 1, title: 'Изменение расписания', created_by: 'system', importance: 'normal', target_title: 'Группа ПИ 101', sent_at: '', recipients_total: 2, read_count: 1 }] : [] }

@@ -7,7 +7,7 @@ import { BellRing, Plus, RefreshCw, Send, Trash2, X } from 'lucide-react'
 import { ApiError } from '../../api/client'
 import { useAdminMessage, useAdminMessages, useDirections, useMessageMutations, useStudents } from '../../api/queries'
 import type { AdminMessage, Group, Importance, MessageTarget, MessageTargetType, Student } from '../../types'
-import { IMPORTANCE_HINTS, IMPORTANCE_TITLES, TARGET_TITLES, messageDate } from '../messages/labels'
+import { IMPORTANCE_HINTS, IMPORTANCE_TITLES, TARGET_TITLES, messageDate, messageTitle } from '../messages/labels'
 
 const COURSES = [1, 2, 3, 4]
 const IMPORTANCES: Importance[] = ['low', 'normal', 'high']
@@ -92,7 +92,7 @@ export function AdminMessages({ token, groups, onUnauthorized, composing, onComp
               <span>{item.target_title} · {messageDate(item.sent_at)}</span>
               <span className={`badge importance-${item.importance}`}>{IMPORTANCE_TITLES[item.importance]}</span>
             </div>
-            <strong className="message-title">{item.title}</strong>
+            <strong className="message-title">{messageTitle(item)}</strong>
             {item.created_by === 'system' && <span className="badge">автоматически</span>}
             <ReadProgress item={item} />
           </button>
@@ -384,7 +384,7 @@ function MessageDetailDialog({
 
         {message && <>
           <span className="eyebrow">{IMPORTANCE_TITLES[message.importance].toUpperCase()} · {message.target_title}</span>
-          <h2>{message.title}</h2>
+          <h2>{messageTitle(message)}</h2>
           <p className="feedback-text feedback-original">{message.body}</p>
           <dl className="feedback-meta">
             <dt>Отправлено</dt><dd>{messageDate(message.sent_at)}{message.created_by === 'system' ? ' · автоматически' : message.created_by ? ` · ${message.created_by}` : ''}</dd>

@@ -7,7 +7,7 @@ import { usePush, type PushState } from '../../api/push'
 import { useInbox, useInboxMutations } from '../../api/queries'
 import { useStudentSession } from '../../api/student'
 import type { InboxMessage } from '../../types'
-import { IMPORTANCE_TITLES, messageDate } from './labels'
+import { IMPORTANCE_TITLES, messageDate, messageTitle } from './labels'
 
 type StudentMessagesProps = {
   /** Сообщение, которое нужно открыть сразу (нажали на push-уведомление). */
@@ -73,7 +73,7 @@ export function StudentMessages({ requestedId, onRequestHandled, onOpenFeedback 
               <span>{messageDate(item.sent_at)}</span>
               <MessageBadge item={item} />
             </div>
-            <strong className="message-title">{item.title}</strong>
+            <strong className="message-title">{messageTitle(item)}</strong>
             <p className="feedback-text clamp">{item.body}</p>
           </button>
           <ArchiveAction compact archived={archived} busy={archive.isPending}
@@ -146,7 +146,7 @@ function MessageDialog({ item, onClose, onOpenFeedback }: { item: InboxMessage; 
       <div className="confirm-modal feedback-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <button className="modal-close" aria-label="Закрыть" onClick={onClose}><X size={17} /></button>
         <span className="eyebrow">{IMPORTANCE_TITLES[item.importance].toUpperCase()} · {messageDate(item.sent_at)}</span>
-        <h2>{item.title}</h2>
+        <h2>{messageTitle(item)}</h2>
         <p className="feedback-text">{item.body}</p>
 
         {item.requires_ack && (item.acknowledged_at
