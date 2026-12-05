@@ -359,7 +359,7 @@ export function useAdminMessage(token: string, id: number | null) {
   })
 }
 
-export function useStudents(token: string, params: { q?: string; course?: number; group_id?: number }, enabled: boolean) {
+export function useStudents(token: string, params: { q?: string; course?: number; level?: 'bachelor' | 'master'; group_id?: number }, enabled: boolean) {
   return useQuery({
     queryKey: ['admin-students', params],
     queryFn: () => api.students(token, params),

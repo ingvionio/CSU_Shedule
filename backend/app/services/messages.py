@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.config import get_settings
 from app.models import Group, Message, MessageRecipient, PushDelivery, User
 from app.schemas.message import MessageIn, PushStatsOut
 from app.services import push, product_events
+from app.services.groups import MASTER_DIRECTIONS
 
 IMPORTANCE_HIGH = "high"
 IMPORTANCE_LOW = "low"
@@ -54,7 +57,11 @@ async def target_title(db: AsyncSession, target: dict, group_names: dict[int, st
     if kind == "all":
         return "Все студенты"
     if kind == "course":
-        return "Курс " + ", ".join(str(item) for item in sorted(target["courses"]))
+        title = "Курс " + ", ".join(str(item) for item in sorted(target["courses"])) if target["courses"] else ""
+        if target.get("master_courses"):
+            master_title = "магистратура, " + ", ".join(str(item) for item in sorted(target["master_courses"])) + " курс"
+            return f"{title}; {master_title}" if title else master_title.capitalize()
+        return title
     if kind == "direction":
         title = "Поток " + ", ".join(target["directions"])
         courses = target.get("courses") or []
@@ -75,12 +82,24 @@ async def target_titles(db: AsyncSession, messages: list[Message]) -> dict[int, 
     return {message.id: await target_title(db, message.target, names) for message in messages}
 
 
+def _level_condition(level: Literal["bachelor", "master"]) -> ColumnElement[bool]:
+    if level == "master":
+        return Group.direction.in_(MASTER_DIRECTIONS)
+    return or_(Group.direction.is_(None), Group.direction.not_in(MASTER_DIRECTIONS))
+
+
 def _target_condition(target: dict):
     kind = target["type"]
     if kind == "all":
         return User.id.is_not(None)
     if kind == "course":
-        return Group.course.in_(target["courses"])
+        # Отсутствие ключа отличает старую рассылку со всеми уровнями.
+        if "master_courses" not in target:
+            return Group.course.in_(target["courses"])
+        return or_(
+            and_(_level_condition("bachelor"), Group.course.in_(target["courses"])),
+            and_(_level_condition("master"), Group.course.in_(target["master_courses"])),
+        )
     if kind == "direction":
         condition = Group.direction.in_(target["directions"])
         if target.get("courses"):
@@ -100,6 +119,9 @@ async def create_message(db: AsyncSession, data: MessageIn, admin: str, now: dat
     """Сохраняет сообщение, получателей и очередь push одной транзакцией."""
     now = now or datetime.now(timezone.utc)
     target = data.target.model_dump(exclude_defaults=True)
+    if target["type"] == "course":
+        # Ключ есть всегда, даже пустой: по нему новая рассылка отличается от старой «всем уровням».
+        target.update(courses=data.target.courses, master_courses=data.target.master_courses)
     if target["type"] == "group" and await db.scalar(
         select(func.count(Group.id)).where(Group.id.in_(target["group_ids"]))
     ) != len(set(target["group_ids"])):
@@ -331,13 +353,16 @@ async def delete_message(db: AsyncSession, message_id: int, now: datetime | None
 
 
 async def list_students(
-    db: AsyncSession, query: str | None, course: int | None, group_id: int | None, limit: int = 50
+    db: AsyncSession, query: str | None, course: int | None, group_id: int | None, limit: int = 50,
+    *, level: Literal["bachelor", "master"] | None = None,
 ) -> list[User]:
     statement = select(User).outerjoin(Group, Group.id == User.group_id)
     if query:
         statement = statement.where(func.lower(User.full_name).contains(query.strip().lower()))
     if course is not None:
         statement = statement.where(Group.course == course)
+    if level is not None:
+        statement = statement.where(Group.id.is_not(None), _level_condition(level))
     if group_id is not None:
         statement = statement.where(User.group_id == group_id)
     return list((await db.scalars(statement.order_by(User.full_name).limit(limit))).unique().all())

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import delete, event, select, update
 
 from app.core.db import SessionLocal, engine
-from app.models import Message, MessageRecipient, PushDelivery, PushSubscription
+from app.models import Group, Message, MessageRecipient, PushDelivery, PushSubscription
 from app.core.config import get_settings
 
 from tests.moodle_helpers import login_student
@@ -67,6 +67,76 @@ async def send(client, headers, target, importance="normal", title="Перено
     )
     assert response.status_code == 201, response.text
     return response.json()
+
+
+@pytest.fixture
+async def master_group(test_groups):
+    async with SessionLocal() as session:
+        group = Group(name="ТЕСТ МПИ 991", course=1, direction="МПИ")
+        session.add(group)
+        await session.commit()
+        return group.id
+
+
+@pytest.mark.parametrize(("courses", "master_courses", "expected", "title"), [
+    ([1], [], {"Аня Андреева", "Борис Белов", "Глеб Громов"}, "Курс 1"),
+    ([], [1], {"Михаил Магистров"}, "Магистратура, 1 курс"),
+    ([1], [1], {"Аня Андреева", "Борис Белов", "Глеб Громов", "Михаил Магистров"}, "Курс 1; магистратура, 1 курс"),
+    ([2, 1], [2, 1], {"Аня Андреева", "Борис Белов", "Вера Волкова", "Глеб Громов", "Михаил Магистров"}, "Курс 1, 2; магистратура, 1, 2 курс"),
+])
+async def test_курсы_по_уровням(bare_client, bare_admin_headers, students, master_group, courses, master_courses, expected, title):
+    await student(bare_client, master_group, "Михаил Магистров", "device-master-000000")
+    target = {"type": "course", "courses": courses, "master_courses": master_courses}
+    message = await send(bare_client, bare_admin_headers, target)
+    assert message["target"] == target
+    assert message["target_title"] == title
+    assert await recipients(bare_client, bare_admin_headers, message["id"]) == expected
+
+
+@pytest.mark.parametrize("target", [
+    {"type": "course"}, {"type": "course", "courses": [], "master_courses": []},
+    {"type": "course", "courses": [1], "master_courses": [0]},
+    {"type": "course", "courses": [1], "master_courses": [3]},
+    {"type": "course", "courses": [1], "master_courses": [1, 2, 1]},
+])
+async def test_неверные_курсы(bare_client, bare_admin_headers, target):
+    response = await bare_client.post(f"{API}/admin/messages", headers=bare_admin_headers,
+                                     json={"title": "x", "body": "y", "target": target})
+    assert response.status_code == 422
+
+
+async def test_досылка_курсов_старого_и_нового_формата(bare_client, bare_admin_headers, students, master_group, test_groups):
+    await student(bare_client, test_groups["ТЕСТ ПИ 992"], "Михаил Магистров", "device-master-000000")
+    bachelor = await send(bare_client, bare_admin_headers, {"type": "course", "courses": [1]})
+    assert bachelor["target"]["master_courses"] == []
+    master = await send(bare_client, bare_admin_headers, {"type": "course", "master_courses": [1]})
+    assert master["target"]["courses"] == []
+    async with SessionLocal() as session:
+        old = Message(title="Старая рассылка", body="Текст", importance="normal",
+                      target={"type": "course", "courses": [1]}, sent_at=datetime.now(timezone.utc))
+        session.add(old)
+        await session.commit()
+        old_id = old.id
+    _, headers = await student(bare_client, master_group, "Михаил Магистров", "device-master-000000")
+    inbox = (await bare_client.get(f"{API}/me/messages", headers=headers)).json()
+    assert {item["id"] for item in inbox["messages"]} == {old_id, master["id"]}
+    detail = (await bare_client.get(f"{API}/admin/messages/{old_id}", headers=bare_admin_headers)).json()
+    assert detail["target_title"] == "Курс 1"
+
+
+@pytest.mark.parametrize("path", ["/admin/users", "/admin/messages/students"])
+async def test_фильтр_уровня(bare_client, bare_admin_headers, students, master_group, path):
+    await student(bare_client, master_group, "Михаил Магистров", "device-master-000000")
+    for level, expected in [(None, {"Аня Андреева", "Борис Белов", "Глеб Громов", "Михаил Магистров"}),
+                            ("bachelor", {"Аня Андреева", "Борис Белов", "Глеб Громов"}),
+                            ("master", {"Михаил Магистров"})]:
+        params = {"course": 1}
+        if level:
+            params["level"] = level
+        response = await bare_client.get(f"{API}{path}", params=params, headers=bare_admin_headers)
+        assert response.status_code == 200, response.text
+        assert {item["full_name"] for item in response.json()} == expected
+    assert (await bare_client.get(f"{API}{path}", params={"level": "invalid"}, headers=bare_admin_headers)).status_code == 422
 
 
 async def recipients(client, headers, message_id) -> set[str]:

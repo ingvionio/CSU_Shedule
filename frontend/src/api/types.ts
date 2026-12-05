@@ -298,6 +298,7 @@ export type MessageTargetType = 'all' | 'course' | 'direction' | 'group' | 'stud
 export type MessageTarget = {
   type: MessageTargetType
   courses?: number[]
+  master_courses?: number[]
   directions?: string[]
   group_ids?: number[]
   user_ids?: number[]

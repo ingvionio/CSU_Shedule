@@ -78,4 +78,17 @@
 
 ## Отчёт
 
-(заполняет исполнитель)
+- Разделена адресация по курсу: `courses` выбирает бакалавров, `master_courses` — магистров. Оба ключа сохраняются в новых сообщениях; отсутствие `master_courses` в старых сообщениях сохраняет прежнюю адресацию при досылке. Добавлены проверка значений 1..2 и длины списка магистратуры, проверка непустого общего выбора, подписи адресатов.
+- В форме добавлены отдельные ряды «Бакалавриат» и «Магистратура». Для потока сохранён один ряд курсов. Фильтр студентов передаёт `course` и `level`, справка дополнена пояснением.
+- В исходном коде маршрут списка студентов назывался `/admin/users`. Добавлен `/admin/messages/students` из ТЗ, старый маршрут сохранён; оба поддерживают `level`, без него поведение прежнее. Фронт использует новый маршрут.
+- Файлы бэкенда: `backend/app/schemas/message.py`, `backend/app/services/messages.py`, `backend/app/api/v1/messages.py`, `backend/tests/test_messages.py`.
+- Файлы фронтенда: `frontend/src/pages/admin/AdminMessages.tsx`, `frontend/src/pages/admin/helpContent.ts`, `frontend/src/api/types.ts`, `frontend/src/api/client.ts`, `frontend/src/api/queries.ts`, новый `frontend/tests/course-mailing.test.mjs`.
+- Проверены получатели отдельных и объединённых курсов, сохранение пустых списков, ошибки 422, досылка старой и новой рассылки при смене группы на магистерскую, подписи и фильтры обоих маршрутов. Фронтовые тесты проверяют отправляемый `target`, валидацию пустого выбора, скрытие магистратуры у потока, передачу курса и уровня до URL запроса, сброс фильтра.
+- Проверки из этой рабочей копии:
+  - Из `backend`: `C:\Users\User\Documents\CSU_Shedule\backend\.venv\Scripts\python -m pytest -q tests/test_messages.py` — **31 passed**.
+  - Из `backend`: `C:\Users\User\Documents\CSU_Shedule\backend\.venv\Scripts\python -m pytest -q --basetemp=.pytest_cache/021-course-mailing` — **538 passed, 35 skipped**, 11 предупреждений об устаревших API зависимостей. Тесты, которым нужен отсутствующий рабочий Excel, пропущены, включая известный `test_структура_ответа_недели`.
+  - Из `frontend`: `npm.cmd test` — **72 passed**.
+  - Из `frontend`: `npm.cmd run build -- --configLoader runner` — **успешно**, включая TypeScript и PWA. Обычный `npm.cmd run build` прошёл TypeScript, но esbuild не смог загрузить конфигурацию из-за запрета доступа к родительскому каталогу (`Cannot read directory "../../..": Access is denied`). Использован поддерживаемый Vite загрузчик `runner`, конфигурация проекта не менялась.
+  - `git diff --check` — без ошибок.
+- Первый полный `pytest -q` упёрся в права доступа к `C:\Users\User\AppData\Local\Temp\pytest-of-User`: **329 passed, 35 skipped, 209 errors** при подготовке временных каталогов. Для успешного полного прогона временный каталог перенесён внутрь этой копии параметром `--basetemp`, код и настройки тестового окружения не менялись.
+- Новых зависимостей, миграций и команд приложения нет. Изменения не закоммичены. Неясностей по требованиям нет; известный тест `test_структура_ответа_недели` не изменялся.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -16,13 +16,14 @@ class TargetIn(BaseModel):
 
     type: TargetTypeLiteral
     courses: list[int] = Field(default_factory=list, max_length=6)
+    master_courses: list[Annotated[int, Field(ge=1, le=2)]] = Field(default_factory=list, max_length=2)
     directions: list[str] = Field(default_factory=list, max_length=20)
     group_ids: list[int] = Field(default_factory=list, max_length=200)
     user_ids: list[int] = Field(default_factory=list, max_length=1000)
 
     @model_validator(mode="after")
     def _check_lists(self) -> TargetIn:
-        required = {"course": self.courses, "direction": self.directions, "group": self.group_ids, "students": self.user_ids}
+        required = {"course": self.courses or self.master_courses, "direction": self.directions, "group": self.group_ids, "students": self.user_ids}
         if self.type in required and not required[self.type]:
             raise ValueError(f"для адресации «{self.type}» нужен хотя бы один адресат")
         return self

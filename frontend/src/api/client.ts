@@ -241,11 +241,11 @@ export const api = {
   acknowledgeMessage: (token: string, id: number) =>
     request<InboxMessage>(`/me/messages/${id}/acknowledge`, { method: 'POST', token }),
 
-  students: (token: string, params: { q?: string; course?: number; group_id?: number }) => {
+  students: (token: string, params: { q?: string; course?: number; level?: 'bachelor' | 'master'; group_id?: number }) => {
     const query = new URLSearchParams(
       Object.entries(params).filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => [key, String(value)]),
     )
-    return request<Student[]>(`/admin/users?${query}`, { token })
+    return request<Student[]>(`/admin/messages/students?${query}`, { token })
   },
   adminMessages: (token: string, includeAutomatic = false) => request<AdminMessage[]>(
     '/admin/messages?include_automatic=' + includeAutomatic, { token },
