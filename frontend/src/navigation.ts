@@ -3,11 +3,13 @@ import type { View } from './types'
 import { isAdminSection } from './pages/admin/navigation'
 
 const views: View[] = ['landing', 'login', 'help', 'day', 'week', 'session', 'group', 'messages', 'feedback', 'feedback/certificate', 'admin', 'map']
+export const ANDROID_UPDATE_ID = 'android-update'
 
 export function viewFromUrl(url: string, authenticated: boolean): View {
   const location = new URL(url)
   const message = Number(location.searchParams.get('message'))
   if (Number.isInteger(message) && message > 0) return 'messages'
+  if (location.hash === `#${ANDROID_UPDATE_ID}`) return 'landing'
   const hash = location.hash.replace(/^#\/?/, '')
   if (hash === 'exams') return 'day'
   if (isAdminSection(hash) || views.includes(hash as View)) return hash as View

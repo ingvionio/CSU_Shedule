@@ -17,7 +17,9 @@ export function Help({ authenticated, onNavigate }: { authenticated: boolean; on
     <p className="help-count" role="status">Найдено ответов: {items.length}</p>
     {helpCategories.map(group => { const entries = items.filter(item => item.category === group); return entries.length > 0 && <section className="faq-category" key={group}><h2>{group}</h2>{entries.map(item => <details className="faq-item" key={item.id}><summary>{item.question}</summary><p>{item.answer}</p>{helpActions[item.id]
       ?.filter(action => (!action.guestOnly || !authenticated) && (action.target !== 'feedback' || authenticated))
-      .map(action => <button key={action.target} type="button" className="button button-secondary faq-action" onClick={() => onNavigate(action.target)}>{action.label}<ArrowRight size={16} /></button>)}</details>)}</section> })}
+      .map(action => <button key={action.target} type="button" className="button button-secondary faq-action" onClick={() => onNavigate(action.target)}>{action.label}<ArrowRight size={16} /></button>)}
+      {item.link && <a className="button button-secondary faq-action" href={item.link.href}>{item.link.label}<ArrowRight size={16} aria-hidden="true" /></a>}
+    </details>)}</section> })}
     {items.length === 0 && <div className="empty-day">Ничего не найдено. Попробуйте другой запрос или категорию.</div>}
     {authenticated && <aside className="help-contact"><CircleHelp size={25} /><div><h2>Не нашли ответ?</h2><p>Напишите нам — поможем разобраться.</p></div><button className="button button-primary" onClick={() => onNavigate('feedback')}>Создать обращение <ArrowRight size={16} /></button></aside>}
   </section>
