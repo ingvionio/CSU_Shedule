@@ -4,7 +4,7 @@ import { PushNotifications, type ActionPerformed, type Token } from '@capacitor/
 import { api, ApiError } from './client'
 import { readCache, readStudentSession, removeCache, writeCache } from './cache'
 import { asStudent } from './student'
-import type { PushState } from './push'
+import type { PushDetection } from './push'
 
 const SUBSCRIPTION_KEY = 'push-subscription-id'
 let initialization: Promise<void> | null = null
@@ -74,10 +74,14 @@ export function initializeNativePush(): Promise<void> {
   return initialization
 }
 
-export async function detectNativePush(): Promise<PushState> {
-  if (!(await api.pushConfig()).fcm) return 'unconfigured'
-  if ((await PushNotifications.checkPermissions()).receive === 'denied') return 'denied'
-  return readCache<number>(SUBSCRIPTION_KEY) !== null ? 'on' : 'off'
+export async function detectNativePush(): Promise<PushDetection> {
+  if (!(await api.pushConfig()).fcm) return { state: 'unconfigured', permission: null }
+  const { receive } = await PushNotifications.checkPermissions()
+  if (receive === 'denied') return { state: 'denied', permission: null }
+  return {
+    state: readCache<number>(SUBSCRIPTION_KEY) !== null ? 'on' : 'off',
+    permission: receive === 'granted' ? 'granted' : 'prompt',
+  }
 }
 
 function registerNativePush(): Promise<void> {
@@ -114,7 +118,7 @@ export async function enableNativePush(): Promise<void> {
 
 export async function resumeNativePush(): Promise<void> {
   await initializeNativePush()
-  if (readStudentSession() && await detectNativePush() === 'on') await registerNativePush()
+  if (readStudentSession() && (await detectNativePush()).state === 'on') await registerNativePush()
 }
 
 export async function disableNativePush(): Promise<void> {

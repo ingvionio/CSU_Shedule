@@ -35,6 +35,7 @@ import { useFeedbackUpdates } from './pages/feedback/updates'
 import { StudentMessages } from './pages/messages/StudentMessages'
 import { GroupHomeworkPanel } from './pages/homework/GroupHomeworkPanel'
 import { PersonalNoteDialog } from './pages/homework/PersonalNoteDialog'
+import { PushLaunchPrompt } from './PushLaunchPrompt'
 import type { GroupHomework, PersonalNote } from './api/types'
 import type { AdminSession, Day, Group, Lesson, StudentSession, View } from './types'
 
@@ -66,6 +67,7 @@ export function App() {
   useStudentActivity()
   const mobileCards = useSyncExternalStore(subscribeMobileCards, () => mobileCardsQuery.matches)
   const studentSession = useStudentSession()
+  const [pushLaunch] = useState(() => new URLSearchParams(window.location.search).has('message'))
   const [requestedMessage, setRequestedMessage] = useState(() => messageFromUrl(window.location.href))
   const clearRequestedMessage = useCallback(() => setRequestedMessage(null), [])
   const [view, setView, backToSchedule] = useNavigation(studentSession !== null)
@@ -867,6 +869,7 @@ export function App() {
             onClose={() => setNoteSelection(null)}
           />
         )}
+        <PushLaunchPrompt signedIn={studentSession !== null} view={view} pushLaunch={pushLaunch || requestedMessage !== null} />
       </div>
     </>
   )

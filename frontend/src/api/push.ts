@@ -28,6 +28,8 @@ export type PushState =
   | 'off'
   | 'on'
 
+export type PushDetection = { state: PushState; permission: 'prompt' | 'granted' | null }
+
 const SUBSCRIPTION_KEY = 'push-subscription-id'
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent)
@@ -47,21 +49,28 @@ async function currentSubscription(): Promise<PushSubscription | null> {
   return registration.pushManager.getSubscription()
 }
 
-async function detect(): Promise<PushState> {
+export async function detect(): Promise<PushDetection> {
   if (Capacitor.isNativePlatform()) return detectNativePush()
-  if (!supported()) return isIos() && !isStandalone() ? 'ios-install' : 'unsupported'
+  if (isIos() && !isStandalone()) return { state: 'ios-install', permission: null }
+  if (!supported()) return { state: 'unsupported', permission: null }
   const { public_key } = await api.pushConfig()
-  if (!public_key) return 'unconfigured'
-  if (Notification.permission === 'denied') return 'denied'
+  if (!public_key) return { state: 'unconfigured', permission: null }
+  if (Notification.permission === 'denied') return { state: 'denied', permission: null }
   const subscription = await currentSubscription()
-  return subscription && readCache<number>(SUBSCRIPTION_KEY) !== null ? 'on' : 'off'
+  return {
+    state: subscription && readCache<number>(SUBSCRIPTION_KEY) !== null ? 'on' : 'off',
+    permission: Notification.permission === 'granted' ? 'granted' : 'prompt',
+  }
 }
 
 async function enable(): Promise<void> {
   if (Capacitor.isNativePlatform()) return enableNativePush()
+  // Запрашиваем до первого await, пока действует жест пользователя в Safari.
+  if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
+    throw new Error('Уведомления запрещены в настройках браузера')
+  }
   const { public_key } = await api.pushConfig()
   if (!public_key) throw new Error('Уведомления на сервере пока не настроены')
-  if (await Notification.requestPermission() !== 'granted') throw new Error('Уведомления запрещены в настройках браузера')
 
   const registration = await navigator.serviceWorker.ready
   const subscription = await registration.pushManager.getSubscription()
@@ -82,14 +91,14 @@ async function disable(): Promise<void> {
   await (await currentSubscription())?.unsubscribe()
 }
 
-export function usePush() {
-  const [state, setState] = useState<PushState>('checking')
+export function usePush(active = true) {
+  const [detection, setDetection] = useState<PushDetection>({ state: 'checking', permission: null })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(nativePushError)
 
   const refresh = useCallback(() => {
-    detect().then(setState).catch(() => setState('unsupported'))
-  }, [])
+    if (active) detect().then(setDetection).catch(() => setDetection({ state: 'unsupported', permission: null }))
+  }, [active])
 
   useEffect(refresh, [refresh])
   useEffect(() => {
@@ -98,21 +107,28 @@ export function usePush() {
       refresh()
     }
     window.addEventListener('push-error', handle)
-    return () => window.removeEventListener('push-error', handle)
+    window.addEventListener('push-state-changed', refresh)
+    return () => {
+      window.removeEventListener('push-error', handle)
+      window.removeEventListener('push-state-changed', refresh)
+    }
   }, [refresh])
 
-  const run = (action: () => Promise<void>) => async () => {
+  const run = (action: () => Promise<void>, silent = false) => async () => {
     setBusy(true)
     setError('')
     try {
       await action()
+      return true
     } catch (reason) {
-      setError((reason as Error).message)
+      if (silent) console.warn('Не удалось автоматически подключить уведомления', reason)
+      else setError((reason as Error).message)
+      return false
     } finally {
       setBusy(false)
-      refresh()
+      window.dispatchEvent(new Event('push-state-changed'))
     }
   }
 
-  return { state, busy, error, enable: run(enable), disable: run(disable) }
+  return { ...detection, busy, error, enable: run(enable), enableSilently: run(enable, true), disable: run(disable) }
 }
