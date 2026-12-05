@@ -445,6 +445,9 @@ h1 { margin-top: 7px; font-size: 24px; line-height: 1.16; letter-spacing: -.045e
 .choice { min-height: 37px; padding: 0 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--choice-text); font-size: 11px; font-weight: 600; }
 .choice.selected, .group-option.selected { border-color: var(--selection-line); background: var(--accent-soft); color: var(--selection-text); }
 .group-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.group-search-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; max-height: 220px; overflow-y: auto; }
+.group-search-results .group-option { padding: 0 10px; color: var(--text); text-align: left; cursor: pointer; }
+.group-search-results .group-option:hover { background: var(--surface-hover); }
 .group-option { min-height: 44px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); font-size: 12px; font-weight: 600; }
 .button { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border: 1px solid transparent; border-radius: 12px; font-size: 12px; font-weight: 650; transition: background .15s, transform .15s; }
 .button:active { transform: translateY(1px); }

@@ -95,7 +95,6 @@ export function AdminSchedule({
   const [editingExam, setEditingExam] = useState<ExamEvent | null>(null)
   const [groupQuery, setGroupQuery] = useState('')
   const groupSearch = useGroupSearch(groupQuery)
-  const visibleGroups = groupQuery.trim() ? groupSearch.data ?? [] : groups
 
   useEffect(() => {
     if (targetGroupIds.length === 0 && groupId !== null) setTargetGroupIds([groupId])
@@ -302,19 +301,35 @@ export function AdminSchedule({
         <div className="admin-field">
           <label htmlFor="admin-group-search">Поиск группы</label>
           <input id="admin-group-search" className="text-field" aria-label="Поиск группы" placeholder="Название группы" value={groupQuery}
-            onChange={(event) => setGroupQuery(event.target.value)} />
+            onChange={(event) => setGroupQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && groupSearch.data?.length === 1) chooseTargetGroup(groupSearch.data[0].id)
+              if (event.key === 'Enter' || event.key === 'Escape') setGroupQuery('')
+            }} />
           {groupSearch.isError && <span role="alert">Не удалось найти группы</span>}
+          {/* Найденные группы видны сразу под полем: выбор одним нажатием, без второго списка. */}
+          {groupQuery.trim() && groupSearch.data && (
+            groupSearch.data.length ? (
+              <div className="group-search-results" role="list" aria-label="Найденные группы">
+                {groupSearch.data.map((group) => (
+                  <button key={group.id} type="button" role="listitem"
+                    className={`group-option${group.id === groupId ? ' selected' : ''}`}
+                    onClick={() => { chooseTargetGroup(group.id); setGroupQuery('') }}>
+                    {group.display_name ?? group.name}
+                  </button>
+                ))}
+              </div>
+            ) : <span className="muted">Ничего не найдено</span>
+          )}
           <label htmlFor="admin-target-group">Группа</label>
           <select
             id="admin-target-group"
             className="select-field"
-            // Выбранная группа может не попасть в результаты поиска: тогда честно
-            // показываем «Выберите группу», чтобы выбор найденной вызвал onChange.
-            value={groupId !== null && visibleGroups.some((group) => group.id === groupId) ? groupId : ''}
+            value={groupId ?? ''}
             onChange={(event) => chooseTargetGroup(Number(event.target.value))}
           >
             <option value="" disabled>Выберите группу</option>
-            {visibleGroups.map((group) => <option key={group.id} value={group.id}>{group.display_name ?? group.name}</option>)}
+            {groups.map((group) => <option key={group.id} value={group.id}>{group.display_name ?? group.name}</option>)}
           </select>
         </div>
       ) : (
