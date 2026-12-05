@@ -43,25 +43,56 @@ def _teacher(value: str) -> str | None:
     return re.sub(r"[A-Za-zА-Яа-яЁё]+", word, value) or None
 
 
-def _details(value: object) -> tuple[time | None, str | None, str | None]:
-    start_time, room = None, None
+def _detail_text(value: object) -> str:
+    if isinstance(value, datetime):
+        value = value.time()
+    return value.strftime("%H:%M") if isinstance(value, time) else clean(value)
+
+
+def _details(value: str, *, subgroups: bool = False) -> tuple[time | None, str | None, str | None, bool]:
+    times: list[time] = []
+    rooms: list[str] = []
     teachers = []
-    for item in str(value or "").split(","):
+    for item in value.split(","):
         item = clean(item)
         if not item:
             continue
-        if re.fullmatch(r"\d{1,2}[:.]\d{2}", item):
-            start_time = _time(item)
-        elif match := re.match(r"^АУД\.?\s*(.*)$", item, re.I):
-            room = re.sub(r"(?<=\d)[A-Za-zА-Яа-яЁё]+", lambda m: m[0].lower(), match[1]) or None
-        else:
-            teachers.append(item)
-    return start_time, room, _teacher(", ".join(teachers))
+        # Черта разделяет варианты деталей, но остаётся в тексте преподавателей.
+        teacher_parts = []
+        only_teachers = True
+        room_prefix = False
+        for part in item.split("/"):
+            part = clean(part)
+            if not part:
+                continue
+            if re.fullmatch(r"\d{1,2}[:.]\d{2}", part):
+                times.append(_time(part))
+                room_prefix = False
+                only_teachers = False
+            elif match := re.match(r"^АУД\.?\s*(.*)$", part, re.I):
+                room_prefix = True
+                only_teachers = False
+                if match[1]:
+                    rooms.append(re.sub(r"(?<=\d)[A-Za-zА-Яа-яЁё]+", lambda m: m[0].lower(), match[1]))
+            elif room_prefix and re.fullmatch(r"[\w-]+", part):
+                rooms.append(re.sub(r"(?<=\d)[A-Za-zА-Яа-яЁё]+", lambda m: m[0].lower(), part))
+                only_teachers = False
+            else:
+                teacher_parts.append(part)
+                room_prefix = False
+        if teacher_parts:
+            teachers.append(item if only_teachers else "/ ".join(teacher_parts))
+    subgroups = subgroups or "/" in value
+    ambiguous_time = subgroups and len(set(times)) > 1
+    ambiguous_room = subgroups and len(set(rooms)) > 1
+    return (times[-1] if times and not ambiguous_time else None,
+            rooms[-1] if rooms and not ambiguous_room else None,
+            _teacher(", ".join(teachers)), ambiguous_time or ambiguous_room)
 
 
-def _old_details(cell: Cell) -> tuple[time | None, str | None, str | None]:
+def _old_detail_text(cell: Cell) -> str:
     if not isinstance(cell.value, CellRichText):
-        return _details(_parts(cell)[1])
+        return _detail_text(_parts(cell)[1])
     tokens: list[str] = []
     full, old = "", ""
 
@@ -83,7 +114,7 @@ def _old_details(cell: Cell) -> tuple[time | None, str | None, str | None]:
                 if struck:
                     old += part
     append_token()
-    return _details(",".join(tokens))
+    return ",".join(tokens)
 
 
 def _date(value: object, years: tuple[int, int]) -> date | None:
@@ -143,27 +174,39 @@ def _parse_sheet(sheet: Worksheet, semester_start: date, result: ParsedExams) ->
                 result.warnings.append(ExamWarning(sheet.title, row_number, "A", str(day_cell.value), "не разобрано: нет действующей даты"))
             continue
         for column, group in columns.items():
-            cells = [sheet.cell(row_number + offset, column) for offset in (-1, 0, 1)]
+            cells = [sheet.cell(row_number + offset, column) for offset in (-1, 0, 1, 2)]
             parts = [_parts(cell) for cell in cells]
             if not any(clean(value) for pair in parts for value in pair):
                 continue
             field_cell = cells[1]
             try:
-                title_end = clean(parts[1][0])
-                match = re.search(r"\(([^()]*)\)\s*$", title_end)
-                event_type = _TYPES.get(clean(match[1]).lower()) if match else None
-                if event_type:
-                    title_end = title_end[:match.start()].strip()
+                title_lines = []
+                event_type = "other"
+                for title_index, pair in enumerate(parts):
+                    text = clean(pair[0])
+                    match = re.search(r"\(([^()]*)\)\s*$", text)
+                    if match and (code := _TYPES.get(clean(match[1]).lower())):
+                        event_type = code
+                        title_lines.append(text[:match.start()].strip())
+                        break
+                    title_lines.append(text)
                 else:
-                    event_type = "other"
                     result.warnings.append(ExamWarning(sheet.title, row_number, field_cell.column_letter,
                         str(field_cell.value or ""), "Вид события не найден: использован «Другое»"))
-                subject = _subject(clean(f"{clean(parts[0][0])} {title_end}"))
+                    title_index = next((index for index, pair in enumerate(parts) if clean(pair[0])), 0)
+                    title_lines = [clean(parts[title_index][0])]
+                subject = _subject(clean(" ".join(title_lines)))
                 if not subject or len(subject) > 300:
                     raise ValueError("нет дисциплины или название длиннее 300 символов")
-                field_cell = cells[2]
-                start_time, room, teacher = _details(parts[2][0])
-                old_time, old_room, _ = _old_details(cells[2])
+                detail_cells = cells[title_index + 1:]
+                field_cell = detail_cells[0] if detail_cells else cells[title_index]
+                detail_text = ", ".join(text for cell in detail_cells if (text := _detail_text(_parts(cell)[0])))
+                old_text = ", ".join(text for cell in detail_cells if (text := _old_detail_text(cell)))
+                start_time, room, teacher, ambiguous = _details(detail_text, subgroups="/" in subject)
+                old_time, old_room, _, old_ambiguous = _details(old_text, subgroups="/" in subject)
+                if ambiguous or old_ambiguous:
+                    result.warnings.append(ExamWarning(sheet.title, row_number, field_cell.column_letter,
+                        detail_text, "две подгруппы в ячейке — проверьте время и аудиторию"))
                 if any(len(text or "") > 200 for text in (room, old_room, teacher)):
                     raise ValueError("аудитория или преподаватель длиннее 200 символов")
                 original = original_values({"date": day, "start_time": start_time, "room": room},
