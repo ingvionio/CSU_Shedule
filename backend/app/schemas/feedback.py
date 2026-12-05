@@ -141,6 +141,7 @@ class MyFeedbackOut(CertificateDetailsOut):
     """Обращение глазами студента: без заметок и служебных полей."""
 
     id: int
+    archived: bool = False
     kind: FeedbackKindLiteral
     kind_title: str
     text: str
@@ -155,6 +156,7 @@ class AdminReplyOut(ReplyOut):
 
 class AdminFeedbackOut(CertificateDetailsOut):
     id: int
+    archived: bool = False
     kind: FeedbackKindLiteral
     kind_title: str
     recipient_title: str | None

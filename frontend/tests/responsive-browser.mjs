@@ -371,7 +371,7 @@ async function checkNavigationFlows() {
     await page.locator('#certificate-copies').fill('1')
     await page.getByRole('radio', { name: /лично/ }).click()
     await page.locator('.feedback-form button[type=submit]').click()
-    await visible(page.getByText('Справка заказана · №2'))
+    await visible(page.getByText('Справка заказана', { exact: true }))
     await page.getByRole('button', { name: /^Мои обращения/ }).last().click()
     await visible(page.getByText('Справка готова.'))
     await visible(page.getByText('Для проверки стенда', { exact: true }))

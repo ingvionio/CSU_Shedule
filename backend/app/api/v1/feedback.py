@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.core.security import require_admin, require_student_profile
 from app.models import FeedbackAttachment, FeedbackKind, FeedbackMessage, FeedbackRecipient, FeedbackReply, User
+from app.schemas.archive import ArchiveIn
 from app.schemas.feedback import (
     AdminFeedbackOut,
     AttachmentOut,
@@ -62,6 +63,7 @@ def _file_response(attachment: FeedbackAttachment) -> Response:
 def _my_out(message: FeedbackMessage) -> MyFeedbackOut:
     return MyFeedbackOut(
         id=message.id,
+        archived=message.student_archived,
         kind=message.kind,
         kind_title=KIND_TITLES[message.kind],
         text=message.text,
@@ -88,6 +90,7 @@ def _my_out(message: FeedbackMessage) -> MyFeedbackOut:
 def _admin_out(message: FeedbackMessage) -> AdminFeedbackOut:
     return AdminFeedbackOut(
         id=message.id,
+        archived=message.admin_archived,
         kind=message.kind,
         kind_title=KIND_TITLES[message.kind],
         recipient_title=message.recipient.title if message.recipient else None,
@@ -178,6 +181,17 @@ async def my_feedback(
     return [_my_out(message) for message in await feedback_service.list_for_student(db, author.id)]
 
 
+@router.put("/feedback/mine/{message_id}/archive", status_code=204, summary="Изменить личный архив обращений")
+async def archive_my_feedback(
+    message_id: int, data: ArchiveIn, author: User = Depends(require_student_profile),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    try:
+        await feedback_service.set_archive(db, message_id, data.archived, author_id=author.id)
+    except feedback_service.FeedbackError as error:
+        raise _raise(error) from error
+
+
 @router.get("/feedback/attachments/{attachment_id}", summary="Скачать файл из ответа на своё обращение")
 async def my_attachment(
     attachment_id: int,
@@ -199,14 +213,17 @@ async def admin_feedback(
     status_: FeedbackStatusLiteral | None = Query(default=None, alias="status"),
     limit: int = Query(default=100, ge=1, le=200),
     before_id: int | None = Query(default=None, ge=1),
+    archived: bool | None = None,
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[AdminFeedbackOut]:
-    return [_admin_out(message) for message in await feedback_service.admin_list(db, kind, status_, limit, before_id)]
+    return [_admin_out(message) for message in await feedback_service.admin_list(db, kind, status_, limit, before_id, archived)]
 
 
 @admin_router.get("/folders", response_model=list[FolderCountOut], summary="Папки и число новых обращений")
-async def feedback_folders(db: AsyncSession = Depends(get_db, scope="function")) -> list[FolderCountOut]:
-    summary = await feedback_service.folder_summary(db)
+async def feedback_folders(
+    archived: bool | None = None, db: AsyncSession = Depends(get_db, scope="function"),
+) -> list[FolderCountOut]:
+    summary = await feedback_service.folder_summary(db, archived)
     return [
         FolderCountOut(
             kind=kind,
@@ -227,6 +244,16 @@ async def feedback_recipients(db: AsyncSession = Depends(get_db, scope="function
 async def update_recipient(recipient_id: int, data: RecipientUpdateIn, db: AsyncSession = Depends(get_db, scope="function")) -> RecipientOut:
     try:
         return _recipient_out(await feedback_service.update_recipient(db, recipient_id, data))
+    except feedback_service.FeedbackError as error:
+        raise _raise(error) from error
+
+
+@admin_router.put("/{message_id}/archive", status_code=204, summary="Изменить архив обращений методиста")
+async def archive_admin_feedback(
+    message_id: int, data: ArchiveIn, db: AsyncSession = Depends(get_db, scope="function"),
+) -> None:
+    try:
+        await feedback_service.set_archive(db, message_id, data.archived)
     except feedback_service.FeedbackError as error:
         raise _raise(error) from error
 

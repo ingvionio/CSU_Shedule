@@ -1,4 +1,5 @@
 import { ContextHelp } from '../../ContextHelp'
+import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../ArchiveControls'
 import { adminHelpItems } from './helpContent'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { BellRing, Plus, RefreshCw, Send, Trash2, X } from 'lucide-react'
@@ -29,6 +30,9 @@ export function AdminMessages({ token, groups, onUnauthorized, composing, onComp
   const [notice, setNotice] = useState('')
   const [includeAutomatic, setIncludeAutomatic] = useState(false)
   const list = useAdminMessages(token, includeAutomatic)
+  const [archived, setArchived] = useState(false)
+  const archive = useArchive('adminMessages', { token, onUnauthorized })
+  const items = list.data?.filter((item) => Boolean(item.archived) === archived)
 
   useEffect(() => {
     if (isUnauthorized(list.error)) onUnauthorized()
@@ -56,11 +60,13 @@ export function AdminMessages({ token, groups, onUnauthorized, composing, onComp
   return (
     <section className="admin-schedule">
       <div className="admin-schedule-heading admin-heading-actions">
-        <h1>История сообщений</h1>
+        <h1>{archived ? 'Архив сообщений' : 'История сообщений'}</h1>
+        <ArchiveToggle archived={archived} onToggle={() => setArchived(!archived)} />
         <button className="button button-primary" onClick={() => { setNotice(''); onCompose() }}>
           <Plus size={16} />Новое сообщение
         </button>
       </div>
+      <ArchiveResult mutation={archive} />
 
       <ContextHelp ids={['message-status']} items={adminHelpItems} label="Как проверить прочтения" />
       {notice && <p className="success-note" role="status">{notice}</p>}
@@ -76,11 +82,12 @@ export function AdminMessages({ token, groups, onUnauthorized, composing, onComp
         Показать автоматические
       </label>
       {list.isLoading && <div className="state-note">Загружаем сообщения…</div>}
-      {list.data && !list.data.length && <div className="empty-day">Сообщений пока нет.</div>}
+      {items?.length === 0 && <div className="empty-day">{archived ? 'Архив сообщений пуст.' : 'Сообщений пока нет.'}</div>}
 
       <div className="feedback-list">
-        {list.data?.map((item) => (
-          <button key={item.id} className="feedback-card feedback-card-button" onClick={() => setOpenId(item.id)}>
+        {items?.map((item) => (
+          <div className="archive-card-row" key={item.id}>
+          <button className="feedback-card feedback-card-button" onClick={() => setOpenId(item.id)}>
             <div className="feedback-card-head">
               <span>{item.target_title} · {messageDate(item.sent_at)}</span>
               <span className={`badge importance-${item.importance}`}>{IMPORTANCE_TITLES[item.importance]}</span>
@@ -89,6 +96,9 @@ export function AdminMessages({ token, groups, onUnauthorized, composing, onComp
             {item.created_by === 'system' && <span className="badge">автоматически</span>}
             <ReadProgress item={item} />
           </button>
+          <ArchiveAction compact archived={archived} busy={archive.isPending}
+            onClick={() => archive.mutate({ id: item.id, archived: !archived })} />
+          </div>
         ))}
       </div>
 

@@ -55,7 +55,7 @@ export class ApiError extends Error {
 }
 
 type RequestOptions = {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   /** JWT для защищённых маршрутов. */
   token?: string
@@ -200,9 +200,12 @@ export const api = {
     request<{ id: number; kind_title: string }>('/feedback', { method: 'POST', body, feedbackToken, token }),
   myFeedback: (token: string) => request<MyFeedback[]>('/feedback/mine', { token }),
 
-  feedbackFolders: (token: string) => request<FeedbackFolder[]>('/admin/feedback/folders', { token }),
-  adminFeedback: (token: string, kind: string, status: string, limit: number, beforeId?: number) => {
-    const params = new URLSearchParams({ kind, limit: String(limit), ...(status ? { status } : {}) })
+  setArchive: (token: string, path: string, id: number, archived: boolean) =>
+    request<void>(`${path}/${id}/archive`, { method: 'PUT', body: { archived }, token }),
+  feedbackFolders: (token: string, archived = false) =>
+    request<FeedbackFolder[]>(`/admin/feedback/folders?archived=${archived}`, { token }),
+  adminFeedback: (token: string, kind: string, status: string, limit: number, beforeId?: number, archived = false) => {
+    const params = new URLSearchParams({ kind, limit: String(limit), archived: String(archived), ...(status ? { status } : {}) })
     if (beforeId !== undefined) params.set('before_id', String(beforeId))
     return request<AdminFeedback[]>(`/admin/feedback?${params}`, { token })
   },

@@ -18,6 +18,7 @@ function load(relative, reactOverrides = {}, modules = {}) {
   // Таймеры не запускаются: события статистики в тестах никуда не уходят.
   vm.runInNewContext(code, { exports, setTimeout: () => 0, clearTimeout: () => {}, require: name => {
     if (Object.hasOwn(modules, name)) return modules[name]
+    if (name === '../../ArchiveControls') return { useArchive: () => ({}), ArchiveToggle: () => null, ArchiveAction: () => null, ArchiveResult: () => null }
     if (name === 'react') return { ...require(name), useState: value => [value, () => {}], ...reactOverrides }
     if (name.startsWith('.')) {
       const tsFile = new URL(`${name}.ts`, file)
@@ -96,7 +97,7 @@ test('student and admin feedback views display markup as text', () => {
     },
   }
   const { StudentFeedback } = load('../src/pages/feedback/StudentFeedback.tsx', {
-    useState: () => ['mine', () => {}],
+    useState: value => [value === 'write' ? 'mine' : value, () => {}],
   }, modules)
   const student = renderToStaticMarkup(StudentFeedback({ ...feedbackProps, profile: { id: 1 }, mine: { data: [item] } }))
   const { AdminFeedback } = load('../src/pages/admin/AdminFeedback.tsx', {
@@ -181,7 +182,7 @@ test('certificate history has a badge and the admin card has status and reply co
     },
   }
   const { StudentFeedback } = load('../src/pages/feedback/StudentFeedback.tsx', {
-    useState: () => ['mine', () => {}],
+    useState: value => [value === 'write' ? 'mine' : value, () => {}],
   }, modules)
   const student = renderToStaticMarkup(StudentFeedback({ ...feedbackProps, mine: { data: [item] }, profile: { id: 1 }, certificateMode: false }))
   assert.match(student, /feedback-certificate-badge">Справка<\/span>/)
@@ -192,7 +193,8 @@ test('certificate history has a badge and the admin card has status and reply co
   }, modules)
   const admin = renderToStaticMarkup(AdminFeedback({ token: '', certificates: true, onUnauthorized() {} }))
   assert.match(admin, /<h1>Заказы справок<\/h1>/)
-  assert.match(admin, /ЗАКАЗ СПРАВКИ №17/)
+  assert.match(admin, /ЗАКАЗ СПРАВКИ/)
+  assert.doesNotMatch(admin, /№17/)
   assert.match(admin, /<dd>Иванов Иван<\/dd>/)
   assert.match(admin, /<dd>ПИ 201<\/dd>/)
   assert.match(admin, /<dt>Количество справок<\/dt><dd>2<\/dd>/)
@@ -210,7 +212,7 @@ test('feedback counters in navigation and history highlight a new answer beside 
   const item = { id: 17, kind: 'certificate', kind_title: 'Справка', status: 'archived',
     created_at: '2026-11-26T00:00:00Z', replies: [] }
   const { StudentFeedback } = load('../src/pages/feedback/StudentFeedback.tsx', {
-    useState: () => ['mine', () => {}],
+    useState: value => [value === 'write' ? 'mine' : value, () => {}],
   }, { '../../ContextHelp': { ContextHelp: () => null }, '../../api/queries': {} })
   let seen
   const screen = StudentFeedback({ ...feedbackProps, profile: { id: 1 }, mine: { data: [item] },

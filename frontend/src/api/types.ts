@@ -199,6 +199,7 @@ export type FeedbackReply = {
 }
 
 export type MyFeedback = {
+  archived?: boolean
   id: number
   kind: FeedbackKind
   kind_title: string
@@ -275,6 +276,7 @@ export type StudentTokenResponse = TokenResponse & { profile: StudentProfile }
 export type Importance = 'low' | 'normal' | 'high'
 
 export type InboxMessage = {
+  archived?: boolean
   id: number
   title: string
   body: string
@@ -311,6 +313,7 @@ export type MessageInput = {
 }
 
 export type AdminMessage = {
+  archived?: boolean
   id: number
   title: string
   body: string

@@ -1,4 +1,5 @@
 import { ContextHelp } from '../../ContextHelp'
+import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../ArchiveControls'
 import { useEffect, useState } from 'react'
 import { BellOff, CheckCircle2, RefreshCw, UserRound, X } from 'lucide-react'
 
@@ -19,6 +20,10 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
   const session = useStudentSession()
   const inbox = useInbox(session !== null)
   const [openId, setOpenId] = useState<number | null>(requestedId)
+  const [archived, setArchived] = useState(false)
+  const archive = useArchive('inbox')
+  const items = inbox.data?.messages.filter((item) => Boolean(item.archived) === archived)
+  const archivedUnread = inbox.data?.messages.filter((item) => item.archived && item.is_unread).length
   const opened = inbox.data?.messages.find((item) => item.id === openId) ?? null
 
   useEffect(() => {
@@ -32,10 +37,14 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
 
   return (
     <section className="feedback-screen">
-      <div className="profile-line">
-        <UserRound size={16} />
-        <span>{session.profile.full_name} · {session.profile.group_name ?? 'без группы'} · профиль №{session.profile.id}</span>
+      <div className="archive-heading">
+        <div className="profile-line">
+          <UserRound size={16} />
+          <span>{session.profile.full_name} · {session.profile.group_name ?? 'без группы'}</span>
+        </div>
+        <ArchiveToggle archived={archived} unread={archivedUnread} onToggle={() => setArchived(!archived)} />
       </div>
+      <ArchiveResult mutation={archive} />
 
       <ContextHelp ids={['ack', 'push', 'push-device']} label="О сообщениях и уведомлениях" />
       <PushToggle />
@@ -47,14 +56,14 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
         </div>
       )}
       {inbox.isLoading && !inbox.data && <div className="state-note">Загружаем сообщения…</div>}
-      {inbox.data && !inbox.data.messages.length && (
-        <div className="empty-day">Здесь появятся сообщения от методиста и деканата.</div>
+      {items?.length === 0 && (
+        <div className="empty-day">{archived ? 'Архив сообщений пуст.' : 'Здесь появятся сообщения от методиста и деканата.'}</div>
       )}
 
       <div className="feedback-list">
-        {inbox.data?.messages.map((item) => (
+        {items?.map((item) => (
+          <div className="archive-card-row" key={item.id}>
           <button
-            key={item.id}
             className={`feedback-card feedback-card-button ${item.is_unread ? 'unread' : ''}`}
             onClick={() => setOpenId(item.id)}
           >
@@ -65,6 +74,9 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
             <strong className="message-title">{item.title}</strong>
             <p className="feedback-text clamp">{item.body}</p>
           </button>
+          <ArchiveAction compact archived={archived} busy={archive.isPending}
+            onClick={() => archive.mutate({ id: item.id, archived: !archived })} />
+          </div>
         ))}
       </div>
 

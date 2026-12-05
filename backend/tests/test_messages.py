@@ -159,6 +159,48 @@ async def test_чужое_сообщение_не_открыть(bare_client, ba
     assert (await bare_client.get(f"{API}/me/messages/{message['id']}", headers=boris)).status_code == 404
 
 
+async def test_архив_рассылки_и_получателей_независим(bare_client, bare_admin_headers, students, pushed):
+    import asyncio
+
+    client = bare_client
+    anya_id, anya = students["anya"]
+    boris_id, boris = students["boris"]
+    _, vera = students["vera"]
+    message = await send(client, bare_admin_headers, {"type": "students", "user_ids": [anya_id, boris_id]}, "high")
+    student_path = f"{API}/me/messages/{message['id']}"
+    admin_path = f"{API}/admin/messages/{message['id']}"
+
+    for headers, expected in [(vera, 404), ({}, 401)]:
+        for archived in [True, False]:
+            assert (await client.put(f"{student_path}/archive", headers=headers, json={"archived": archived})).status_code == expected
+    assert (await client.put(f"{admin_path}/archive", headers=anya, json={"archived": True})).status_code == 403
+    for invalid in [{"archived": "true"}, {"archived": True, "user_id": anya_id}]:
+        assert (await client.put(f"{student_path}/archive", headers=anya, json=invalid)).status_code == 422
+
+    results = await asyncio.gather(*[
+        client.put(f"{path}/archive", headers=headers, json={"archived": True})
+        for path, headers in [(student_path, anya), (student_path, anya), (admin_path, bare_admin_headers)]
+    ])
+    assert [result.status_code for result in results] == [204, 204, 204]
+    inbox = (await client.get(f"{API}/me/messages", headers=anya)).json()
+    assert inbox["unread_count"] == 1
+    [entry] = inbox["messages"]
+    assert (entry["archived"], entry["read_at"], entry["acknowledged_at"]) == (True, None, None)
+    [entry] = (await client.get(f"{API}/me/messages", headers=boris)).json()["messages"]
+    assert entry["archived"] is False
+    assert (await client.post(f"{admin_path}/remind", headers=bare_admin_headers)).json()["reminded"] == 2
+
+    opened = (await client.get(student_path, headers=anya)).json()
+    assert opened["archived"] and opened["read_at"] and opened["is_unread"]
+    acknowledged = (await client.post(f"{student_path}/acknowledge", headers=anya)).json()
+    assert acknowledged["acknowledged_at"] and not acknowledged["is_unread"]
+    detail = (await client.get(admin_path, headers=bare_admin_headers)).json()
+    assert (detail["archived"], detail["read_count"], detail["acknowledged_count"]) == (True, 1, 1)
+    for path, headers in [(student_path, anya), (admin_path, bare_admin_headers)]:
+        assert (await client.put(f"{path}/archive", headers=headers, json={"archived": False})).status_code == 204
+        assert (await client.get(path, headers=headers)).json()["archived"] is False
+
+
 async def test_напоминание_непрочитавшим_и_пауза(bare_client, bare_admin_headers, students, pushed):
     message = await send(bare_client, bare_admin_headers, {"type": "course", "courses": [1]}, importance="high")
     anya_id, anya = students["anya"]
