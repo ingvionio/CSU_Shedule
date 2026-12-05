@@ -246,13 +246,14 @@ async function checkViewport(width, height, mode) {
         ['admin-exams', 'Учебный процесс', 'Сессия', 'Сессия и пересдачи'],
         ['admin-imports', 'Учебный процесс', 'Импорт расписания', 'Импорт расписания'],
         ['admin-homework', 'Учебный процесс', 'Редакторы домашки', 'Редакторы домашки'],
-        ['admin-messages', 'Коммуникации', 'История сообщений', 'История сообщений'],
-        ['admin-message-compose', 'Коммуникации', 'Новая рассылка', 'Новая рассылка'],
+        ['admin-messages', 'Сообщения студентам', 'История сообщений', 'История сообщений'],
+        ['admin-message-compose', 'Сообщения студентам', 'Новая рассылка', 'Новая рассылка'],
         ['admin-feedback', 'Обращения и справки', 'Обращения студентов', 'Обращения студентов'],
         ['admin-certificates', 'Обращения и справки', 'Заказы справок', 'Заказы справок'],
         ['admin-recipients', 'Обращения и справки', 'Настройки адресатов', 'Настройки адресатов'],
       ]) {
-        await adminNav.getByRole('button', { name: group, exact: true }).click()
+        const category = adminNav.getByRole('button', { name: group, exact: true })
+        if (await category.getAttribute('aria-expanded') === 'false') await category.click()
         const link = adminNav.getByRole('link', { name: label, exact: true })
         await link.click()
         await show(section, heading(page, title))
@@ -266,9 +267,9 @@ async function checkViewport(width, height, mode) {
           }
         }
         if (section === 'admin-exams') {
-          await page.locator('.exam-upload summary').click()
+          await page.getByText('Загрузка Excel', { exact: true }).click()
           await assertAlignedControls('Загрузка Excel')
-          await page.locator('.exam-upload summary').click()
+          await page.getByText('Загрузка Excel', { exact: true }).click()
           await page.getByRole('button', { name: 'Добавить событие', exact: true }).click()
           await show('exam-edit', dialog)
           const save = await dialog.getByRole('button', { name: 'Сохранить', exact: true }).boundingBox()
@@ -388,14 +389,16 @@ async function checkNavigationFlows() {
     await adminPage.locator('#admin-login').fill('admin')
     await adminPage.locator('#admin-password').fill('fixture')
     await adminPage.locator('.admin-login').getByRole('button', { name: 'Войти', exact: true }).click()
-    const adminExam = adminPage.locator('article.exam-card').filter({ hasText: 'Дискретная математика' })
-    await adminExam.getByRole('button', { name: 'Изменить', exact: true }).click()
+    await adminPage.getByRole('button', { name: /9 ноября 2026 г.*Событий: 1/ }).click()
+    const adminExam = adminPage.locator('.exam-table-event').filter({ hasText: 'Дискретная математика' })
+    await adminExam.getByRole('button', { name: 'Изменить: Дискретная математика', exact: true }).click()
     await adminPage.getByRole('dialog').getByLabel('Аудитория', { exact: true }).fill('405')
     await adminPage.getByRole('button', { name: 'Сохранить', exact: true }).click()
     await visible(adminPage.getByText('Событие изменено.'))
     await page.reload()
     await visible(exam.getByText('Ауд. 405', { exact: true }))
-    await adminExam.getByRole('button', { name: 'Отменить', exact: true }).click()
+    await adminExam.getByRole('button', { name: 'Изменить: Дискретная математика', exact: true }).click()
+    await adminPage.getByRole('dialog').getByRole('button', { name: 'Отменить событие', exact: true }).click()
     await visible(adminPage.getByText('Событие отменено.'))
     await page.reload()
     await visible(exam.getByText('Отменено', { exact: true }))

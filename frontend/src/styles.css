@@ -461,13 +461,18 @@ h1 { margin-top: 7px; font-size: 24px; line-height: 1.16; letter-spacing: -.045e
 .admin-workspace { display: grid; min-width: 0; gap: 20px; }
 .admin-shell .content { padding-bottom: calc(24px + var(--safe-bottom)); }
 .admin-panel { min-width: 0; }
-.admin-navigation { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.admin-nav-group { display: contents; }
-.admin-group-button { grid-row: 1; min-height: 48px; padding: 6px 5px; border: 0; border-radius: 9px; background: transparent; color: var(--label); font-size: 13px; font-weight: 650; line-height: 1.25; text-wrap: balance; }
+.admin-navigation { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.admin-nav-group { display: grid; min-width: 0; }
+.admin-group-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 10px; text-align: left; border: 0; border-radius: 9px; background: transparent; color: var(--label); font-size: 13px; font-weight: 650; line-height: 1.25; text-wrap: balance; }
 .admin-group-button:hover, .admin-nav-links a:hover { background: var(--surface-inset); }
-.admin-group-button[aria-expanded="true"] { background: var(--accent-soft); color: var(--primary); }
-.admin-nav-links { grid-area: 2 / 1 / 3 / -1; display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 0; padding: 4px 3px 0; list-style: none; }
+.admin-group-button svg { flex: 0 0 auto; color: var(--muted); }
+.admin-group-button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.admin-group-button[data-current] { background: var(--accent-soft); color: var(--primary); }
+.admin-nav-links { display: grid; gap: 2px; margin: 0; padding: 4px 0 4px 10px; list-style: none; }
 .admin-nav-links[hidden] { display: none; }
+@media (max-width: 599px) {
+  .admin-nav-links { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-left: 4px; }
+}
 .admin-nav-links a { display: flex; min-height: 42px; align-items: center; padding: 5px 8px; border-radius: 8px; color: var(--label); font-size: 13px; line-height: 1.25; text-decoration: none; }
 .admin-nav-links a[aria-current="page"] { background: var(--accent-soft); color: var(--primary); font-weight: 700; }
 .admin-panel .admin-schedule-heading h1 { margin: 0; font-size: clamp(22px, 2.4vw, 29px); }
@@ -499,12 +504,12 @@ h1 { margin-top: 7px; font-size: 24px; line-height: 1.16; letter-spacing: -.045e
 .exam-upload-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .exam-upload-actions .button { min-height: 44px; }
 .admin-panel .context-help { margin-block: 0; }
+@media (min-width: 600px) and (max-width: 899px) {
+  .admin-navigation { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (min-width: 900px) {
   .admin-workspace { grid-template-columns: 196px minmax(0, 1fr); align-items: start; gap: clamp(18px, 2.5vw, 32px); }
   .admin-navigation { grid-template-columns: minmax(0, 1fr); padding: 8px; }
-  .admin-nav-group { display: grid; min-width: 0; }
-  .admin-group-button { min-height: 44px; padding-inline: 10px; text-align: left; text-wrap: wrap; }
-  .admin-nav-links { display: grid; padding: 5px 0 7px 10px; }
   .admin-nav-links a { min-height: 40px; }
   .admin-controls { grid-template-columns: minmax(230px, 0.8fr) minmax(0, 1fr); align-items: end; }
 }
@@ -1072,6 +1077,9 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .session-schedule { display: grid; gap: 20px; }
 .session-day { min-width: 0; }
 .session-day h2 { margin: 0 0 8px; font-size: 15px; }
+@media (min-width: 1050px) {
+  .session-day .lesson-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; }
+}
 @media (max-width: 400px) {
   .nav-label-long { display: none; }
 }
@@ -1098,7 +1106,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .content { padding-bottom: calc(120px + var(--safe-bottom)); }
 
 /* Сессия и пересдачи */
-.exam-admin { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.exam-admin.form-screen { width: min(100%, 1024px); margin-inline: 0; gap: 14px; }
 .exam-card { padding: 18px; margin: 10px 0; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); overflow-wrap: anywhere; }
 .exam-card h3 { margin: 8px 0; }
 .exam-card p { margin: 7px 0; line-height: 1.5; }
@@ -1112,11 +1120,118 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .exam-cancelled .badge { display: inline-block; text-decoration: none; }
 .exam-note { padding: 10px 12px; border-left: 3px solid var(--amber); background: var(--amber-soft); border-radius: 6px; }
 .exam-history summary { cursor: pointer; padding: 12px 0; }
-.exam-actions, .exam-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
-.exam-actions { align-items: stretch; }
-.exam-filters .admin-field { flex: 1 1 140px; }
+.exam-actions { display: flex; align-items: stretch; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .exam-upload { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
-.exam-filters.admin-controls { margin: 0; }
+.exam-filters.admin-controls { border: 0; border-top: 1px solid var(--line); border-radius: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.exam-filters .admin-field, .exam-filters .select-field { min-width: 0; width: 100%; }
+.exam-calendar-layout { display: grid; align-items: start; gap: 16px; }
+.exam-calendar {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.exam-calendar-heading { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 4px; }
+.exam-calendar-heading h2 { margin: 0; text-align: center; font-size: 16px; }
+.exam-calendar-heading .icon-button { min-height: 44px; }
+.exam-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin-block: 8px; }
+.exam-calendar-weekday { padding-block: 5px; color: var(--muted); text-align: center; font-size: 12px; }
+.exam-calendar-day {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-inset);
+  color: var(--label);
+  font-size: 14px;
+}
+.exam-calendar-day:hover { background: var(--surface-hover); }
+.exam-calendar-day[aria-current="date"] { border-color: var(--primary); }
+.exam-calendar-count { color: var(--primary); font-size: 11px; font-weight: 700; }
+.exam-calendar-day[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-fill); font-weight: 700; }
+.exam-calendar-day[aria-pressed="true"] .exam-calendar-count { color: inherit; }
+.exam-calendar-footer { display: flex; justify-content: flex-end; }
+.exam-calendar-footer .button { min-height: 44px; }
+.exam-calendar-events { min-width: 0; container-type: inline-size; }
+.exam-calendar-heading h2::first-letter, .exam-calendar-events h2::first-letter { text-transform: uppercase; }
+.exam-results-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.exam-results-heading h2 { margin: 0; }
+.exam-period { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-inset); }
+.exam-period button { min-height: 36px; border: 0; border-radius: 6px; padding: 0 10px; background: transparent; color: var(--label); }
+.exam-period button:hover { background: var(--surface-hover); }
+.exam-period button[aria-pressed="true"] { background: var(--accent-soft); color: var(--primary); font-weight: 700; }
+.exam-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(165px, .34fr); gap: 8px 12px; }
+.exam-toolbar .admin-field, .exam-toolbar :is(.select-field, .text-field) { min-width: 0; width: 100%; }
+.exam-filters .button { align-self: end; justify-self: start; min-height: 44px; }
+.exam-calendar-empty p { margin: 0 0 6px; }
+.exam-table { width: 100%; table-layout: fixed; border-spacing: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; text-align: left; }
+.exam-table col:first-child { width: 13%; }
+.exam-table col:nth-child(2) { width: 34%; }
+.exam-table col:nth-child(3) { width: 23%; }
+.exam-table col:last-child { width: 49px; }
+.exam-table th, .exam-table td { vertical-align: top; padding: 8px; overflow-wrap: anywhere; }
+.exam-table thead th { color: var(--muted); font-size: 12px; }
+.exam-table :is(td, tbody th) { border-top: 1px solid var(--line); }
+.exam-table-date th { background: var(--surface-inset); color: var(--label); font-size: 13px; }
+.exam-table-date time { display: inline-block; }
+.exam-table-date time::first-letter { text-transform: uppercase; }
+.exam-table-subject h3 { margin: 0 0 4px; font-size: 14px; line-height: 1.3; }
+.exam-table-time { font-variant-numeric: tabular-nums; font-weight: 650; }
+.exam-table-time del { display: block; color: var(--muted); font-size: 11px; }
+.exam-table-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; font-size: 11px; }
+.exam-table-type { color: var(--label); font-weight: 650; }
+.exam-table-type-exam { color: var(--primary); }
+.exam-table-status, .exam-table-missing { color: var(--muted); }
+.exam-table-status-cancelled { color: var(--danger-text); font-weight: 650; }
+.exam-table-event[data-cancelled] h3 { text-decoration: line-through; }
+.exam-table-groups span, .exam-table-location span { display: block; line-height: 1.4; }
+.exam-table-groups small, .exam-table-note { color: var(--muted); }
+.exam-table-note { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exam-table td.exam-table-edit { padding: 3px; text-align: center; }
+.exam-table-edit .icon-button { min-width: 40px; min-height: 44px; }
+.exam-table-action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.exam-dialog-origin { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.exam-jump-to-events { display: none; }
+.exam-import-history .exam-history summary { padding: 6px 0; overflow-wrap: anywhere; }
+@media (min-width: 1050px) {
+  .exam-calendar-layout { grid-template-columns: minmax(270px, 30%) minmax(0, 1fr); gap: 16px; }
+}
+@media (max-width: 1049px) {
+  .exam-jump-to-events { display: inline-flex; margin-right: auto; }
+}
+@media (max-width: 480px) {
+  .exam-toolbar { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 570px) {
+  .exam-table, .exam-table tbody, .exam-table-date { display: block; }
+  .exam-table colgroup { display: none; }
+  .exam-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .exam-table :is(td, tbody th) { border: 0; padding: 0; }
+  .exam-table .exam-table-date th { display: block; padding: 6px 8px; }
+  .exam-table-event {
+    display: grid;
+    grid-template-columns: 55px minmax(0, 1fr) 40px;
+    grid-template-areas: "time subject edit" ". groups edit" ". location edit";
+    gap: 3px 6px;
+    padding: 8px;
+  }
+  .exam-table-event + .exam-table-event, .exam-table tbody + tbody { border-top: 1px solid var(--line); }
+  .exam-table-time { grid-area: time; font-size: 12px; }
+  .exam-table-subject { grid-area: subject; min-width: 0; }
+  .exam-table-subject h3 { margin-bottom: 2px; }
+  .exam-table-groups { grid-area: groups; }
+  .exam-table-location { grid-area: location; color: var(--muted); font-size: 12px; }
+  .exam-table-groups span, .exam-table-location span { display: inline; }
+  .exam-table-groups span + span::before, .exam-table-location span + span::before { content: ' · '; }
+  .exam-table-location .exam-table-missing { display: none; }
+  .exam-table td.exam-table-edit { grid-area: edit; padding: 0; }
+}
 .exam-report { margin-top: 18px; }
 .exam-report ul, .exam-history ul { padding-left: 20px; overflow-wrap: anywhere; }
 .exam-report li { margin: 6px 0; }
@@ -1135,7 +1250,6 @@ button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visibl
 .exam-group-picker input { width: auto; }
 @media (max-width: 600px) {
   .exam-fields { grid-template-columns: 1fr; }
-  .exam-filters .admin-field { flex-basis: 100%; }
 }
 
 /* События приходят в составе расписания; оттенок задаётся типом сервера. */

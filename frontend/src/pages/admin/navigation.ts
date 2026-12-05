@@ -9,7 +9,7 @@ export const adminGroups = [
     ],
   },
   {
-    label: 'Коммуникации',
+    label: 'Сообщения студентам',
     links: [
       { view: 'admin/messages', label: 'История сообщений' },
       { view: 'admin/messages/new', label: 'Новая рассылка' },

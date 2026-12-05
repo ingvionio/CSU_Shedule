@@ -38,6 +38,12 @@ function states() {
   }
 }
 const cards = load('../src/pages/admin/AdminExamCard.tsx')
+const calendar = load('../src/pages/admin/examCalendarData.ts')
+const calendarMocks = {
+  './examCalendarData': calendar,
+  './ExamCalendar': load('../src/pages/admin/ExamCalendar.tsx', { './examCalendarData': calendar }),
+  './AdminExamTable': load('../src/pages/admin/AdminExamTable.tsx', { './AdminExamCard': cards, './examCalendarData': calendar }),
+}
 const group = { id: 1, name: 'ИТ1-ПИб-11', course: 1 }
 const exam = { id: 1, kind: { code: 'retake', name: 'Пересдача' }, date: '2026-10-05',
   start_time: '15:15', subject: 'Информатика', teacher: 'Николаев И.Е.', room: '132а', note: 'Получить задание!',
@@ -70,7 +76,7 @@ test('admin preview gates application and changing file or kind invalidates it',
   const mutations = { create: mutation, patch: mutation, cancel: mutation, remove: mutation,
     upload: { isPending: false, mutateAsync: async args => { applied = args; return { ...report, applied: args.apply } } } }
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
-    react: state.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
+    react: state.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards, ...calendarMocks,
     '../../api/queries': { useAdminExams: (_, value) => { filters = value; return { data: [] } },
       useExamImports: () => ({ data: [] }), useExamMutations: () => mutations },
   })
@@ -118,43 +124,43 @@ test('admin creates, edits, cancels, restores and deletes through mutations', as
     isPending: false, mutateAsync: async value => { calls.push({ name, value }) },
   }]))
   const query = { data: [event] }
-  let deleteConfirmed = false
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
-    react: state.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
+    react: state.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards, ...calendarMocks,
     '../../api/queries': { useAdminExams: () => query, useExamImports: () => ({ data: [] }), useExamMutations: () => mutations },
-  }, { window: { confirm: () => deleteConfirmed } })
+  })
   const render = () => { state.reset(); return AdminExams({ token: 'admin', groups: [group], onUnauthorized() {} }) }
   const button = (tree, label) => find(tree, node => node.type === 'button' && node.props.children === label)
   const form = tree => find(tree, node => typeof node.type === 'function' && node.props.onSave)
   let tree = render()
   button(tree, 'Добавить событие').props.onClick()
   tree = render()
-  const body = { kind: 'session', date: '2026-10-06', subject: 'История', group_ids: [1] }
+  const body = { kind: 'session', date: event.date, subject: 'История', group_ids: [1] }
   await form(tree).props.onSave(body)
   assert.equal(calls.at(-1).name, 'create')
   assert.equal(calls.at(-1).value, body)
   tree = render()
-  button(tree, 'Изменить').props.onClick()
+  const edit = (tree) => find(tree, node => typeof node.type === 'function' && node.props.onEdit).props.onEdit(event)
+  edit(tree)
   tree = render()
   assert.equal(form(tree).props.event.id, 1)
   await form(tree).props.onSave(body)
   assert.equal(calls.at(-1).name, 'patch')
   assert.equal(calls.at(-1).value.id, 1)
   tree = render()
-  button(tree, 'Отменить').props.onClick()
-  await new Promise(resolve => setImmediate(resolve))
+  edit(tree)
+  tree = render()
+  await form(tree).props.onToggleCancel()
   assert.equal(calls.at(-1).value.cancelled, true)
   event.cancelled = true
   tree = render()
-  button(tree, 'Вернуть').props.onClick()
-  await new Promise(resolve => setImmediate(resolve))
+  edit(tree)
+  tree = render()
+  await form(tree).props.onToggleCancel()
   assert.equal(calls.at(-1).value.cancelled, false)
-  const callsBeforeDelete = calls.length
-  button(tree, 'Удалить').props.onClick()
-  assert.equal(calls.length, callsBeforeDelete)
-  deleteConfirmed = true
-  button(tree, 'Удалить').props.onClick()
-  await new Promise(resolve => setImmediate(resolve))
+  tree = render()
+  edit(tree)
+  tree = render()
+  await form(tree).props.onDelete()
   assert.equal(calls.at(-1).name, 'remove')
   assert.equal(calls.at(-1).value, 1)
 })
@@ -186,7 +192,7 @@ test('admin form saves event type and preview shows sheet groups and academic ye
   const mutation = { isPending: false, mutateAsync: async () => {} }
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
     react: { ...React, useEffect() {}, useState: initial => state.hooks.useState(initial) },
-    '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
+    '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards, ...calendarMocks,
     '../../api/queries': { useAdminExams: () => ({ data: [] }), useExamImports: () => ({ data: [] }),
       useExamMutations: () => ({ create: mutation, upload: { ...mutation, mutateAsync: async () => report } }) },
   })
@@ -211,7 +217,7 @@ test('admin form saves event type and preview shows sheet groups and academic ye
   assert.equal(saved.event_type, 'graded_credit')
   const uploadState = states()
   const { AdminExams: UploadAdmin } = load('../src/pages/admin/AdminExams.tsx', {
-    react: uploadState.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
+    react: uploadState.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards, ...calendarMocks,
     '../../api/queries': { useAdminExams: () => ({ data: [] }), useExamImports: () => ({ data: [] }),
       useExamMutations: () => ({ upload: { ...mutation, mutateAsync: async () => report } }) },
   })
@@ -226,4 +232,49 @@ test('admin form saves event type and preview shows sheet groups and academic ye
   assert.match(html, /ПИ-301, ПрИ-301/)
   assert.match(html, /Экзамен/)
   assert.doesNotMatch(html, /<del>Аудитория не указана<\/del>/)
+})
+
+test('calendar handles leap years, Monday-first weeks and year boundaries', () => {
+  const days = calendar.examMonthDays('2028-02')
+  assert.equal(days[0], null)
+  assert.equal(days[1], '2028-02-01')
+  assert.equal(days.at(-1), '2028-02-29')
+  assert.equal(calendar.changeExamMonth('2027-12', 1), '2028-01')
+  assert.equal(calendar.changeExamMonth('2028-01', -1), '2027-12')
+})
+
+test('calendar combines group, direction, course and type filters on the same group', () => {
+  const groups = [
+    { ...group, direction: 'ПИ' },
+    { id: 2, name: 'ИТ2-БИб-21', course: 2, direction: 'БИ' },
+    { id: 3, name: 'ИТ2-ПИб-21', course: 2, direction: 'ПИ' },
+  ]
+  const events = [
+    { id: 1, date: '2026-12-01', groups: groups.slice(0, 2), kind: 'session', event_type: 'exam' },
+    { id: 2, date: '2026-12-01', groups: groups.slice(1), kind: 'session', event_type: 'exam' },
+    { id: 3, date: '2026-12-01', groups: groups.slice(2), kind: 'retake', event_type: null, cancelled: true },
+    { id: 4, date: '2027-01-03', groups: groups.slice(2), kind: 'session', event_type: 'consultation' },
+  ]
+  const filters = calendar.emptyExamFilters
+  const days = calendar.examsByDay(events, groups, { ...filters, course: '2', direction: 'ПИ' })
+  assert.equal(JSON.stringify(days.get('2026-12-01').map(event => event.id)), '[2,3]')
+  assert.equal(calendar.nearestExamDay(days, '2026-12-10'), '2027-01-03')
+  assert.equal(calendar.nearestExamDay(days, '2027-02-01'), '2027-01-03')
+  assert.equal(calendar.examsByDay(events, groups, { ...filters, course: '1', groupId: '2' }).size, 0)
+  assert.equal(calendar.examsByDay(events, groups, { ...filters, kind: 'retake', type: 'unspecified' }).get('2026-12-01')[0].id, 3)
+  assert.equal(calendar.examsByDay(events, groups, { ...filters, groupId: '2', type: 'exam' }).get('2026-12-01').length, 2)
+  assert.equal(calendar.examCatalog([], events).length, 3)
+})
+test('admin search uses event data and optional sorting preserves the original schedule order', () => {
+  const events = [
+    { id: 1, date: '2026-12-01', subject: 'Языки программирования', teacher: 'А. Тестов', room: null, groups: [group] },
+    { id: 2, date: '2026-12-01', subject: 'Алгоритмы', teacher: null, room: 'Онлайн',
+      groups: [{ id: 2, name: 'ИТ2-БИб-21', course: 2 }] },
+  ]
+  const found = calendar.examsByDay(events, [], { ...calendar.emptyExamFilters, text: ' ОНЛАЙН ' })
+  assert.equal(found.get('2026-12-01')[0].id, 2)
+  assert.equal(calendar.sortExamEvents(events, 'time'), events)
+  assert.equal(calendar.sortExamEvents(events, 'subject')[0].id, 2)
+  assert.equal(calendar.sortExamEvents(events, 'group')[0].id, 1)
+  assert.equal(events[0].id, 1)
 })
