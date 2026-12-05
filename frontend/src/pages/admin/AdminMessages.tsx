@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { BellRing, Plus, RefreshCw, Send, Trash2, X } from 'lucide-react'
 
 import { ApiError } from '../../api/client'
-import { useAdminMessage, useAdminMessages, useDirections, useMessageMutations, useStudents } from '../../api/queries'
+import { useAdminMessage, useAdminMessages, useDirections, useGroupSearch, useMessageMutations, useStudents } from '../../api/queries'
 import type { AdminMessage, Group, Importance, MessageTarget, MessageTargetType, Student } from '../../types'
 import { IMPORTANCE_HINTS, IMPORTANCE_TITLES, TARGET_TITLES, messageDate } from '../messages/labels'
 
@@ -245,21 +245,27 @@ function MessageComposer({
 }
 
 function GroupPicker({ groups, selected, onChange }: { groups: Group[]; selected: number[]; onChange: (ids: number[]) => void }) {
+  const [query, setQuery] = useState('')
+  const search = useGroupSearch(query)
+  const visibleGroups = query.trim() ? search.data ?? [] : groups
   const byCourse = useMemo(() => {
     const result = new Map<number, Group[]>()
-    for (const group of groups) result.set(group.course, [...(result.get(group.course) ?? []), group])
+    for (const group of visibleGroups) result.set(group.course, [...(result.get(group.course) ?? []), group])
     return [...result.entries()].sort(([a], [b]) => a - b)
-  }, [groups])
+  }, [visibleGroups])
 
   return (
     <>
+      <label className="admin-field">Поиск группы<input className="text-field" value={query}
+        onChange={(event) => setQuery(event.target.value)} placeholder="Название группы" /></label>
+      {search.isError && <p role="alert">Не удалось найти группы</p>}
       {byCourse.map(([course, items]) => (
         <fieldset key={course} className="stream-groups">
           <legend>{course} курс</legend>
           {items.map((group) => (
             <label key={group.id}>
               <input type="checkbox" checked={selected.includes(group.id)} onChange={() => onChange(toggle(selected, group.id))} />
-              <span>{group.name}</span>
+              <span>{group.display_name ?? group.name}</span>
             </label>
           ))}
         </fieldset>

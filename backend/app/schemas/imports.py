@@ -1,7 +1,8 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
+from app.services.group_names import display_name
 
 
 class ImportIssueOut(BaseModel):
@@ -22,6 +23,10 @@ class WeeklyFileOut(BaseModel):
     errors: list[ImportIssueOut]
     warnings: list[ImportIssueOut]
 
+    @field_serializer("group_name")
+    def serialize_group_name(self, name: str | None) -> str | None:
+        return display_name(name) if name else name
+
 
 class WeeklyImportOut(BaseModel):
     files: list[WeeklyFileOut]
@@ -41,6 +46,10 @@ class WeeklyImportOut(BaseModel):
 class SemesterGroupOut(BaseModel):
     name: str
     lessons_count: int
+
+    @field_serializer("name")
+    def serialize_name(self, name: str) -> str:
+        return display_name(name)
 
 
 class SemesterImportOut(BaseModel):

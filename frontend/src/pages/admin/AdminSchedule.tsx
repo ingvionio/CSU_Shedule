@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 import { api, ApiError } from '../../api/client'
-import { useCatalog, useExamMutations, useLessonTypes, useOverrideMutations, useStreamSchedule } from '../../api/queries'
+import { useCatalog, useExamMutations, useGroupSearch, useLessonTypes, useOverrideMutations, useStreamSchedule } from '../../api/queries'
 import type { ExamEvent } from '../../api/types'
 import { ExamForm } from './AdminExams'
 import { WeekGrid, changeDetails, dayLabel, OnlineLessonLink } from '../../ScheduleComponents'
@@ -93,6 +93,9 @@ export function AdminSchedule({
   const examMutations = useExamMutations(token)
   const examBusy = examMutations.patch.isPending || examMutations.cancel.isPending || examMutations.remove.isPending
   const [editingExam, setEditingExam] = useState<ExamEvent | null>(null)
+  const [groupQuery, setGroupQuery] = useState('')
+  const groupSearch = useGroupSearch(groupQuery)
+  const visibleGroups = groupQuery.trim() ? groupSearch.data ?? [] : groups
 
   useEffect(() => {
     if (targetGroupIds.length === 0 && groupId !== null) setTargetGroupIds([groupId])
@@ -105,7 +108,7 @@ export function AdminSchedule({
     : groups
   const targetLabel = targetMode === 'stream'
     ? `Поток · ${activeGroups.length} группы`
-    : primaryGroup?.name ?? 'Группа не выбрана'
+    : (primaryGroup?.display_name ?? primaryGroup?.name) ?? 'Группа не выбрана'
   const requestGroupIds = groupId === null ? [] : targetMode === 'stream'
     ? [groupId, ...targetGroupIds.filter((id) => id !== groupId)] : [groupId]
   const showStream = targetMode === 'stream' && requestGroupIds.length > 1
@@ -238,8 +241,8 @@ export function AdminSchedule({
     try {
       await create.mutateAsync(body)
       const names = activeGroups.length && targetMode === 'stream'
-        ? activeGroups.map((group) => group.name).join(', ')
-        : primaryGroup?.name ?? ''
+        ? activeGroups.map((group) => group.display_name ?? group.name).join(', ')
+        : (primaryGroup?.display_name ?? primaryGroup?.name) ?? ''
       setNotice(`${DONE_LABELS[action]} · ${names}. Студенты уже видят изменение.`)
       closeDialog()
     } catch (reason) {
@@ -296,16 +299,22 @@ export function AdminSchedule({
       </div>
 
       {targetMode === 'group' ? (
-        <label className="admin-field">
-          <span>Группа</span>
+        <div className="admin-field">
+          <label htmlFor="admin-group-search">Поиск группы</label>
+          <input id="admin-group-search" className="text-field" aria-label="Поиск группы" placeholder="Название группы" value={groupQuery}
+            onChange={(event) => setGroupQuery(event.target.value)} />
+          {groupSearch.isError && <span role="alert">Не удалось найти группы</span>}
+          <label htmlFor="admin-target-group">Группа</label>
           <select
+            id="admin-target-group"
             className="select-field"
             value={groupId ?? ''}
             onChange={(event) => chooseTargetGroup(Number(event.target.value))}
           >
-            {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+            <option value="" disabled>Выберите группу</option>
+            {visibleGroups.map((group) => <option key={group.id} value={group.id}>{group.display_name ?? group.name}</option>)}
           </select>
-        </label>
+        </div>
       ) : (
         <fieldset className="stream-groups">
           <legend>Группы потока</legend>
@@ -316,7 +325,7 @@ export function AdminSchedule({
                 checked={targetGroupIds.includes(group.id)}
                 onChange={() => toggleStreamGroup(group.id)}
               />
-              <span>{group.name}</span>
+              <span>{group.display_name ?? group.name}</span>
             </label>
           ))}
         </fieldset>
@@ -349,7 +358,7 @@ export function AdminSchedule({
       {showStream && streamSchedule.isError && <p className="form-error" role="alert">{streamSchedule.error.message}</p>}
       {schedule
         ? <WeekGrid
-            groupName={schedule.group.name}
+            groupName={schedule.group.display_name ?? schedule.group.name}
             days={days}
             slots={slots}
             currentMinutes={currentMinutes}

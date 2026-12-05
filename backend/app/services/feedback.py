@@ -148,7 +148,7 @@ def _app_link() -> str:
 
 def certificate_letter(message: FeedbackMessage) -> tuple[str, str]:
     """Тема и текст письма методисту в формате заявки учебной части."""
-    group = message.group.name if message.group else "группа не указана"
+    group = message.group.display_name if message.group else "группа не указана"
     author = message.author_name or "Без имени"
     delivery = DELIVERY_TITLES.get(message.certificate_delivery or "", "Способ получения не указан")
     if message.certificate_delivery == "post" and message.certificate_address:
@@ -192,7 +192,7 @@ def _enqueue_to_recipient(db: AsyncSession, message: FeedbackMessage) -> list[Em
         db.add_all(items)
         return items
 
-    group = message.group.name if message.group else "группа не указана"
+    group = message.group.display_name if message.group else "группа не указана"
     author = message.author_name or "Без имени"
     contact = message.contact or "не указан"
     subject = f"[Расписание] Обращение №{message.id} · {recipient.title} · {group}"

@@ -15,7 +15,9 @@ from app.core.config import get_settings
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.db import SessionLocal
 from app.models import User
-from app.services.moodle import MoodleAuthError, MoodleClient, MoodleError, MoodleSessionData
+from app.services.moodle import (
+    MoodleAuthError, MoodleClient, MoodleError, MoodleSessionData, detect_student_group, extract_group_from_profile_html,
+)
 
 logger = logging.getLogger(__name__)
 IDLE_TTL = timedelta(days=5)
@@ -127,8 +129,10 @@ async def _refresh_one(user_id: int, now: datetime) -> None:
             return
         session_id, encrypted_cookies = user.moodle_session_id, user.moodle_encrypted_cookies
         encrypted_sesskey, timeout_seconds = user.moodle_encrypted_sesskey, user.moodle_timeout_seconds
+        moodle_id = user.moodle_id
 
     # Сетевой запрос не держит транзакцию и блокировку строки.
+    profile_html = ""
     async with MoodleClient() as client:
         try:
             cookies = json.loads(decrypt_secret(encrypted_cookies, f"user:{user_id}:cookies"))
@@ -139,27 +143,42 @@ async def _refresh_one(user_id: int, now: datetime) -> None:
             seconds = timeout_seconds if get_settings().moodle_mock else await client.touch_session(sesskey)
             if type(seconds) is not int or seconds <= 0:
                 raise MoodleError("Не удалось определить срок сессии Moodle", 502)
+            if not get_settings().moodle_mock:
+                _, profile_id, _, profile_html = await client.get_profile_info()
+                if profile_id != moodle_id:
+                    raise MoodleAuthError("Профиль Moodle не соответствует сессии")
             values = {
                 "moodle_encrypted_cookies": encrypt_secret(json.dumps(client.cookies()), f"user:{user_id}:cookies"),
                 "moodle_session_expires_at": now + timedelta(seconds=seconds),
                 "moodle_timeout_seconds": seconds, "moodle_refresh_at": now + refresh_interval(seconds),
             }
         except (ValueError, MoodleAuthError) as error:
+            profile_html = ""
             if isinstance(error, MoodleAuthError) and not REVOKE_ON_MOODLE_KEEPALIVE_AUTH_ERROR:
                 values = {"moodle_refresh_at": now + timedelta(hours=1)}
             else:
                 values = _revoked_values()
         except MoodleError:
+            profile_html = ""
             values = {"moodle_refresh_at": now + timedelta(seconds=min(60, max(1, (timeout_seconds or 120) / 4)))}
             logger.warning("Временная ошибка продления Moodle-сессии пользователя %s", user_id)
 
     async with SessionLocal() as db:
         # Старый ответ не перезаписывает повторный вход и не восстанавливает отозванную сессию.
-        await db.execute(update(User).where(
+        updated = await db.execute(update(User).where(
             User.id == user_id, User.moodle_session_id == session_id,
             User.moodle_encrypted_cookies == encrypted_cookies,
             User.session_last_active_at > now - IDLE_TTL,
         ).values(**values).execution_options(synchronize_session=False))
+        if updated.rowcount and extract_group_from_profile_html(profile_html):
+            user = await db.get(User, user_id)
+            group = await detect_student_group(db, [], profile_html, create_missing=False)
+            if group is not None and user.group_id != group.id:
+                user.group_id = group.id
+                await db.flush()
+                from app.services.messages import attach_recent_messages
+
+                await attach_recent_messages(db, user, now)
         await db.commit()
 
 

@@ -1,6 +1,5 @@
 """Сопоставление групп и атомарная замена загруженных событий."""
 from dataclasses import asdict
-import re
 
 from starlette.concurrency import run_in_threadpool
 
@@ -11,23 +10,18 @@ from app.models import Group, Semester
 from app.models.exam import ExamEvent, ExamImport, exam_event_groups
 from app.schemas.exam import ExamImportOut, ExamKind, ExamMappingOut, ExamPreviewRow
 from app.services import schedule_changes
+from app.services.group_names import GroupKey, display_name, group_key, is_official, preferred_name
+from app.services.groups import direction_of
 from app.services.exam_parser import ExamRow, ExamWarning, parse_workbook
 from app.services.session_grid_parser import parse_workbook as parse_session_grid
 
 
-def normalize_group(value: str) -> str:
-    return re.sub(r"[\s\-–—−]", "", value).casefold()
+def normalize_group(value: str) -> GroupKey | str:
+    return group_key(value)
 
 
-def _match_group(name: str, groups: dict[str, Group]) -> Group | None:
-    normalized = normalize_group(name)
-    if normalized in groups:
-        return groups[normalized]
-    match = re.fullmatch(r"(.+?)([1-6])0(\d)", normalized)
-    if match:
-        direction, course, number = match.groups()
-        return groups.get(normalize_group(f"ИТ{course}-{direction}б-{course}{number}"))
-    return None
+def _match_group(name: str, groups: dict[GroupKey | str, Group]) -> Group | None:
+    return groups.get(group_key(name))
 
 
 async def _insert_events(db: AsyncSession, records: list[tuple[ExamRow, list[Group]]], semester_id: int,
@@ -48,13 +42,16 @@ async def import_workbook(db: AsyncSession, payload: bytes, semester: Semester, 
               if kind == "session" else await run_in_threadpool(parse_workbook, payload))
     group_lookup = {normalize_group(group.name): group for group in await db.scalars(select(Group).order_by(Group.id))}
     mappings: dict[str, ExamMappingOut] = {}
+    renamed: dict[int, str] = {}
     records: list[tuple[ExamRow, list[Group]]] = []
     for row in parsed.rows:
         found: dict[int, Group] = {}
         for name in row.groups:
             group = _match_group(name, group_lookup)
+            if group and is_official(name):
+                renamed[group.id] = preferred_name(renamed.get(group.id, group.name), name)
             mappings.setdefault(name, ExamMappingOut(short_name=name, group_id=group.id if group else None,
-                                                     group_name=group.name if group else None))
+                                                     group_name=display_name(renamed.get(group.id, group.name)) if group else None))
             if group:
                 found[group.id] = group
             else:
@@ -68,12 +65,17 @@ async def import_workbook(db: AsyncSession, payload: bytes, semester: Semester, 
         events_count=len(records), warnings=[asdict(issue) for issue in parsed.warnings],
         mappings=list(mappings.values()),
         sheets=[asdict(sheet) for sheet in parsed.sheets],
-        rows=[ExamPreviewRow(kind=kind, groups=groups, **{key: value for key, value in asdict(row).items()
+        rows=[ExamPreviewRow(kind=kind, groups=[{"id": group.id, "name": renamed.get(group.id, group.name), "course": group.course}
+                                               for group in groups], **{key: value for key, value in asdict(row).items()
                              if key not in ("groups", "group_column")}) for row, groups in records],
     )
     if not apply:
         return report
     try:
+        for group in group_lookup.values():
+            if group.id in renamed:
+                group.name = renamed[group.id]
+                group.direction = direction_of(group.name)
         old_ids = select(ExamEvent.id).where(ExamEvent.semester_id == semester.id, ExamEvent.kind == kind,
                                            ExamEvent.source == "import")
         affected = set(await db.scalars(select(exam_event_groups.c.group_id).where(exam_event_groups.c.event_id.in_(old_ids))))

@@ -80,7 +80,7 @@ def override_text(item: LessonOverride, removed: bool = False) -> str:
 
 def exam_snapshot(item: ExamEvent) -> dict:
     return {field: getattr(item, field) for field in ("date", "start_time", "room", "teacher", "subject", "note", "event_type", "kind", "cancelled")} | {
-        "groups": ", ".join(group.name for group in item.groups),
+        "groups": ", ".join(group.display_name for group in item.groups),
     }
 
 

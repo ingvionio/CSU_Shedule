@@ -11,6 +11,7 @@ from zipfile import BadZipFile
 from xml.etree.ElementTree import ParseError
 
 from openpyxl import load_workbook
+from app.services.group_names import COURSE_GROUP_TAG, is_official, parse_group_name
 from app.services.spreadsheet_archive import check_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 
@@ -122,9 +123,23 @@ def parse_weekly_workbook(path: str | Path | bytes, file_name: str | None = None
                                for col in range(3, sheet.max_column + 1)
                                if _clean(sheet.cell(header_row + 1, col).value)), "")
         number = NUMBER_RE.search(group_text)
-        if number:
+        key = parse_group_name(group_text)
+        official_file: tuple[str, int] | None = None
+        for tag in COURSE_GROUP_TAG.finditer(name):
+            file_key = parse_group_name(tag.group())
+            if file_key and file_key.level == "master":
+                candidate = (tag.group(), file_key.course)
+                if is_official(tag.group()):
+                    official_file = candidate
+                    break
+        if key and key.level == "master" and is_official(group_text):
+            result.group_name = group_text
+            result.course = key.course
+        elif number:
             result.group_name = group_text
             result.course = int(number[0][0])
+        elif official_file:
+            result.group_name, result.course = official_file
         else:
             fallback = GROUP_RE.search(name)
             if fallback and fallback[2][0] in "123456":
@@ -132,7 +147,7 @@ def parse_weekly_workbook(path: str | Path | bytes, file_name: str | None = None
                 result.course = int(fallback[2][0])
             else:
                 result.errors.append(WeeklyIssue(sheet.title, f"C{header_row + 1}" if header_row else "",
-                                                 group_text, "Не найдена группа с трёхзначным номером в книге или имени файла"))
+                                                 group_text, "Не найдена группа в книге или имени файла"))
 
         days = [(area.min_row, area.max_row, WEEKDAYS[_clean(sheet.cell(area.min_row, 1).value).upper()])
                 for area in sheet.merged_cells.ranges

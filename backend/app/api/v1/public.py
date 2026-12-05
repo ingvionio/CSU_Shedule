@@ -24,6 +24,7 @@ from app.schemas.student import PushConfigOut
 from app.services import push as push_service
 from app.services import schedule as schedule_service
 from app.services import weeks as weeks_service
+from app.services.group_names import matches_query
 
 router = APIRouter()
 
@@ -33,8 +34,9 @@ def _today():
 
 
 @router.get("/groups", response_model=list[GroupOut], summary="Список групп")
-async def list_groups(db: AsyncSession = Depends(get_db)) -> list[Group]:
-    return list((await db.scalars(select(Group).order_by(Group.course, Group.name))).all())
+async def list_groups(db: AsyncSession = Depends(get_db), q: str = Query(default="", max_length=100)) -> list[Group]:
+    groups = list((await db.scalars(select(Group).order_by(Group.course, Group.name))).all())
+    return [group for group in groups if matches_query(group.name, q)]
 
 
 @router.get("/directions", response_model=list[DirectionOut], summary="Направления подготовки (потоки)")

@@ -71,7 +71,7 @@ test('admin preview gates application and changing file or kind invalidates it',
     upload: { isPending: false, mutateAsync: async args => { applied = args; return { ...report, applied: args.apply } } } }
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
     react: state.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
-    '../../api/queries': { useAdminExams: (_, value) => { filters = value; return { data: [] } },
+    '../../api/queries': { useGroupSearch: () => ({}), useAdminExams: (_, value) => { filters = value; return { data: [] } },
       useExamImports: () => ({ data: [] }), useExamMutations: () => mutations },
   })
   const render = () => { state.reset(); return AdminExams({ token: 'admin', groups: [group], onUnauthorized() {} }) }
@@ -121,7 +121,7 @@ test('admin creates, edits, cancels, restores and deletes through mutations', as
   let deleteConfirmed = false
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
     react: state.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
-    '../../api/queries': { useAdminExams: () => query, useExamImports: () => ({ data: [] }), useExamMutations: () => mutations },
+    '../../api/queries': { useGroupSearch: () => ({}), useAdminExams: () => query, useExamImports: () => ({ data: [] }), useExamMutations: () => mutations },
   }, { window: { confirm: () => deleteConfirmed } })
   const render = () => { state.reset(); return AdminExams({ token: 'admin', groups: [group], onUnauthorized() {} }) }
   const button = (tree, label) => find(tree, node => node.type === 'button' && node.props.children === label)
@@ -187,7 +187,7 @@ test('admin form saves event type and preview shows sheet groups and academic ye
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
     react: { ...React, useEffect() {}, useState: initial => state.hooks.useState(initial) },
     '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
-    '../../api/queries': { useAdminExams: () => ({ data: [] }), useExamImports: () => ({ data: [] }),
+    '../../api/queries': { useGroupSearch: () => ({}), useAdminExams: () => ({ data: [] }), useExamImports: () => ({ data: [] }),
       useExamMutations: () => ({ create: mutation, upload: { ...mutation, mutateAsync: async () => report } }) },
   })
   const render = () => { state.reset(); return AdminExams({ token: 'admin', groups: [group], onUnauthorized() {} }) }
@@ -212,7 +212,7 @@ test('admin form saves event type and preview shows sheet groups and academic ye
   const uploadState = states()
   const { AdminExams: UploadAdmin } = load('../src/pages/admin/AdminExams.tsx', {
     react: uploadState.hooks, '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards,
-    '../../api/queries': { useAdminExams: () => ({ data: [] }), useExamImports: () => ({ data: [] }),
+    '../../api/queries': { useGroupSearch: () => ({}), useAdminExams: () => ({ data: [] }), useExamImports: () => ({ data: [] }),
       useExamMutations: () => ({ upload: { ...mutation, mutateAsync: async () => report } }) },
   })
   const uploadRender = () => { uploadState.reset(); return UploadAdmin({ token: 'admin', groups: [group], onUnauthorized() {} }) }

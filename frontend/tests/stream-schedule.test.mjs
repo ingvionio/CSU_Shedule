@@ -43,10 +43,11 @@ function find(node, predicate) {
   }
 }
 
-function harness() {
+function harness(searchResult = []) {
   const states = []
   let cursor = 0
   let requested
+  let searchQuery
   const hooks = {
     ...React,
     useEffect() {},
@@ -57,6 +58,7 @@ function harness() {
     },
   }
   const queries = {
+    useGroupSearch: query => { searchQuery = query; return { data: searchResult } },
     useLessonTypes: () => ({ data: [lesson.type] }),
     useCatalog: () => ({ data: { subjects: [], rooms: [], teachers: [] } }),
     useOverrideMutations: () => ({ create: {}, remove: {} }),
@@ -74,8 +76,37 @@ function harness() {
   return {
     render() { cursor = 0; return AdminSchedule(props) },
     requested: () => requested,
+    searchQuery: () => searchQuery,
   }
 }
+
+test('group search sends the spelling to the server and renders its display name', () => {
+  const found = { id: 33, name: 'ИТ1-ПИм-11', display_name: 'ИТ1-ПИм-11 (МПИ-11)', course: 1, level: 'master' }
+  const h = harness([found])
+  let tree = h.render()
+  find(tree, node => node.type === 'input' && node.props['aria-label'] === 'Поиск группы')
+    .props.onChange({ target: { value: 'МПИ 101' } })
+  tree = h.render()
+  assert.equal(h.searchQuery(), 'МПИ 101')
+  const select = find(tree, node => node.type === 'select')
+  assert.match(renderToStaticMarkup(select), /ИТ1-ПИм-11 \(МПИ-11\)/)
+  assert.doesNotMatch(renderToStaticMarkup(select), /ПрИб|ПИ 201/)
+})
+
+test('group search keeps spelling variants on the server and uses a separate query cache', async () => {
+  const calls = []
+  const { useGroupSearch } = load('../src/api/queries.ts', {
+    '@tanstack/react-query': { useQuery: value => value },
+    './client': { api: { groups: async query => { calls.push(query); return [] } } },
+    './cache': {}, './student': {},
+  })
+  assert.equal(useGroupSearch(' ').enabled, false)
+  const search = useGroupSearch('МПИ 101')
+  assert.equal(search.enabled, true)
+  await search.queryFn()
+  assert.deepEqual(calls, ['МПИ 101'])
+  assert.match(JSON.stringify(search.queryKey), /search/)
+})
 
 test('one group retains its week; stream list separates levels and courses', () => {
   const h = harness()

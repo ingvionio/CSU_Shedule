@@ -23,6 +23,14 @@ import type {
   NoteInput,
 } from './types'
 
+export function useGroupSearch(query: string): UseQueryResult<Group[]> {
+  return useQuery({
+    queryKey: ['groups', 'search', query],
+    queryFn: () => api.groups(query),
+    enabled: query.trim().length > 0,
+  })
+}
+
 export function useGroups(): UseQueryResult<Group[]> {
   return useQuery({
     queryKey: ['groups'],

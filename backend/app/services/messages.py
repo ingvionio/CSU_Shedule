@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.models import Group, Message, MessageRecipient, PushDelivery, User
 from app.schemas.message import MessageIn, PushStatsOut
 from app.services import push, product_events
+from app.services.group_names import display_name
 
 IMPORTANCE_HIGH = "high"
 IMPORTANCE_LOW = "low"
@@ -64,7 +65,7 @@ async def target_title(db: AsyncSession, target: dict, group_names: dict[int, st
             names = (await db.scalars(select(Group.name).where(Group.id.in_(target["group_ids"])).order_by(Group.name))).all()
         else:
             names = sorted(group_names[group_id] for group_id in set(target["group_ids"]) if group_id in group_names)
-        return ("Группы " if len(names) > 1 else "Группа ") + ", ".join(names)
+        return ("Группы " if len(names) > 1 else "Группа ") + ", ".join(display_name(name) for name in names)
     return f"Студенты ({len(target['user_ids'])})"
 
 
@@ -288,7 +289,7 @@ async def admin_detail(db: AsyncSession, message_id: int) -> tuple[Message, list
         .where(MessageRecipient.message_id == message_id)
         .order_by(Group.name, User.full_name)
     )).unique().all()
-    return message, [(recipient, group_name) for recipient, group_name in rows]
+    return message, [(recipient, display_name(group_name) if group_name else None) for recipient, group_name in rows]
 
 
 async def remind(db: AsyncSession, message_id: int, now: datetime | None = None) -> tuple[int, int]:

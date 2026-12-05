@@ -28,7 +28,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.models import Group, User
-from app.services.groups import MASTER_DIRECTIONS, direction_of, level_of
+from app.services.groups import MASTER_DIRECTIONS, direction_of, find_group, level_of
+from app.services.group_names import (
+    COURSE_GROUP_TAG, direction_name, group_key, is_official, normalize_name,
+    official_name, parse_group_name, preferred_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,10 +46,6 @@ logging.getLogger("httpx").addFilter(_ExcludeMoodleSessionURLs())
 
 COURSE_DIRECTIONS = {d.upper(): d for d in (*MASTER_DIRECTIONS, "ПрИ", "ПИ", "БИ", "КБ")}
 GROUP_SEPARATOR = r"\s*[-–—]?\s*"
-COURSE_GROUP_TAG = re.compile(
-    rf"\b({'|'.join(COURSE_DIRECTIONS)}){GROUP_SEPARATOR}(\d{{1,3}})\b",
-    re.IGNORECASE,
-)
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -101,7 +101,7 @@ def _clean_text(text: str) -> str:
 
 def normalize_group_key(name: str) -> str:
     """Удаляет пробелы, дефисы и приводит к нижнему регистру для гибкого сравнения."""
-    return re.sub(r"[\s\-_—–]", "", name).lower()
+    return normalize_name(name)
 
 
 class MoodleClient:
@@ -372,9 +372,11 @@ def extract_group_from_profile_html(profile_html: str) -> str | None:
     # Также проверяем текстовые ноды дерева профиля
     for node in soup.select(".profile_tree li, .userprofile li, .node_category li"):
         text = node.get_text(" ", strip=True)
-        m = re.search(r"(?:учебная\s+группа|академическая\s+группа)\s*[:—–-]?\s*([А-Яа-яA-Za-z0-9\-]+)", text, re.IGNORECASE)
+        m = re.search(r"(?:учебная\s+группа|академическая\s+группа)\s*[:—–-]?\s*(.+)", text, re.IGNORECASE)
         if m:
-            return m.group(1).strip()
+            value = m.group(1).strip()
+            tag = COURSE_GROUP_TAG.match(value)
+            return tag.group() if tag else value
 
     return None
 
@@ -387,6 +389,9 @@ def extract_student_group_info(
     Анализирует курсы и профиль студента Moodle и определяет:
     (направление, номер курса, номер группы), например ('ПрИ', 4, 1).
     """
+    profile_key = parse_group_name(extract_group_from_profile_html(profile_html) or "")
+    if profile_key:
+        return direction_name(profile_key), profile_key.course, profile_key.number
     year_pattern = re.compile(r"(\d{4})\s*[-–—]\s*(\d{4})")
     years_found: list[int] = []
     course_items: list[tuple[int, str]] = []
@@ -414,15 +419,7 @@ def extract_student_group_info(
     dir_course_scores: Counter[tuple[str, int]] = Counter()
 
     for text in current_courses:
-        raw_tags = COURSE_GROUP_TAG.findall(text)
-        if not raw_tags:
-            continue
-        parsed_tags: list[tuple[str, int, int]] = []
-        for d, num_str in raw_tags:
-            d_norm = COURSE_DIRECTIONS[d.upper()]
-            num = int(num_str)
-            course_digit = num if num < 10 else num // 100
-            parsed_tags.append((d_norm, course_digit, num))
+        parsed_tags = _course_tags(text)
 
         unique_dirs = set((d, c) for d, c, _ in parsed_tags)
         is_exclusive = len(unique_dirs) == 1
@@ -436,12 +433,8 @@ def extract_student_group_info(
     if not dir_course_scores:
         # Fallback: поиск по всем курсам без учета года
         all_text = " \n ".join(t for _, t in course_items)
-        raw_tags = COURSE_GROUP_TAG.findall(all_text)
-        for d, num_str in raw_tags:
-            d_norm = COURSE_DIRECTIONS[d.upper()]
-            num = int(num_str)
-            course_digit = num if num < 10 else num // 100
-            dir_course_scores[(d, course_digit)] += 1
+        for d, course, _ in _course_tags(all_text):
+            dir_course_scores[(d, course)] += 1
 
     if not dir_course_scores:
         return "", 0, 1
@@ -450,19 +443,36 @@ def extract_student_group_info(
 
     # Определяем номер подгруппы (индекс группы: 1, 2, 3...)
     all_current_text = " \n ".join(current_courses)
-    group_prefix = rf"\b{re.escape(best_dir)}{GROUP_SEPARATOR}"
-    curr_sub_matches = re.findall(rf"{group_prefix}{best_course}(\d{{2}})\b", all_current_text, re.IGNORECASE)
+    curr_sub_matches = [num % 100 for d, course, num in _course_tags(all_current_text)
+                        if d == best_dir and course == best_course and num >= 100]
 
     group_idx = 1
     if curr_sub_matches:
         group_idx = Counter(int(m) for m in curr_sub_matches).most_common(1)[0][0]
     else:
         all_text = " \n ".join(t for _, t in course_items)
-        hist_sub_matches = re.findall(rf"{group_prefix}\d(\d{{2}})\b", all_text, re.IGNORECASE)
+        hist_sub_matches = [num % 100 for d, _, num in _course_tags(all_text) if d == best_dir and num >= 100]
         if hist_sub_matches:
             group_idx = Counter(int(m) for m in hist_sub_matches).most_common(1)[0][0]
 
     return best_dir, best_course, group_idx
+
+
+def _course_tags(text: str) -> list[tuple[str, int, int]]:
+    tags = []
+    for match in COURSE_GROUP_TAG.finditer(text):
+        name = match.group()
+        key = parse_group_name(name)
+        if key:
+            tags.append((direction_name(key), key.course, key.course * 100 + key.number))
+            continue
+        legacy = re.fullmatch(rf"({'|'.join(COURSE_DIRECTIONS)}){GROUP_SEPARATOR}(\d{{1,3}})", name, re.IGNORECASE)
+        if legacy:
+            direction, number = legacy.groups()
+            num = int(number)
+            course = num if len(number) == 1 else int(number[0])
+            tags.append((COURSE_DIRECTIONS[direction.upper()], course, num))
+    return tags
 
 
 def match_student_group(
@@ -480,10 +490,13 @@ def match_student_group(
     # 0. Первоочередная проверка: прямое поле «Учебная группа» со страницы профиля Moodle
     explicit_group_name = extract_group_from_profile_html(profile_html)
     if explicit_group_name:
-        norm_explicit = normalize_group_key(explicit_group_name)
+        norm_explicit = group_key(explicit_group_name)
         for g in known_groups:
-            if normalize_group_key(g.name) == norm_explicit:
+            if group_key(g.name) == norm_explicit:
                 return g
+        # Разобранное поле профиля надёжнее общих курсов бакалавров и магистров.
+        if parse_group_name(explicit_group_name):
+            return None
 
     # Сначала пытаемся извлечь семантическую информацию: направление, курс и индекс группы
     direction, course_num, group_idx = extract_student_group_info(courses, profile_html)
@@ -491,14 +504,11 @@ def match_student_group(
     if direction and course_num:
         level = level_of(direction)
         canonical_short = f"{direction}-{course_num}{group_idx:02d}"
-        candidates_norm = {normalize_group_key(canonical_short)}
-        if level == "bachelor":
-            canonical_long = f"ИТ{course_num}-{direction}б-{course_num}{group_idx}"
-            candidates_norm.add(normalize_group_key(canonical_long))
+        candidates_norm = {group_key(canonical_short)}
 
         # 1. Поиск прямого соответствия каноническому названию группы в known_groups
         for g in known_groups:
-            norm_name = normalize_group_key(g.name)
+            norm_name = group_key(g.name)
             if norm_name in candidates_norm:
                 return g
 
@@ -506,7 +516,7 @@ def match_student_group(
         matched_by_course_and_dir = [
             g for g in known_groups
             if g.course == course_num and level_of(direction_of(g.name) or g.direction) == level and (
-                (g.direction and g.direction.upper() == direction.upper())
+                ((direction_of(g.name) or g.direction or "").upper() == direction.upper())
                 or direction.lower() in g.name.lower()
             )
         ]
@@ -542,6 +552,8 @@ def match_student_group(
 
     scores: Counter[int] = Counter()
     for group in known_groups:
+        if direction and level_of(direction_of(group.name) or group.direction) != level_of(direction):
+            continue
         exact_name = group.name.strip()
         norm_group_name = normalize_group_key(exact_name)
 
@@ -566,6 +578,49 @@ def match_student_group(
             return next((g for g in known_groups if g.id == best_group_id), None)
 
     return None
+
+
+async def detect_student_group(
+    db: AsyncSession, courses: list[dict[str, Any]], profile_html: str, *, create_missing: bool = True,
+) -> Group | None:
+    groups = list(await db.scalars(select(Group).order_by(Group.id)))
+    detected = match_student_group(courses, profile_html, groups)
+    explicit = extract_group_from_profile_html(profile_html)
+    if detected is not None:
+        if explicit and group_key(explicit) == group_key(detected.name):
+            detected.name = preferred_name(detected.name, explicit)
+            detected.direction = direction_of(detected.name)
+        for course in courses:
+            for field in ("fullname", "shortname"):
+                for tag in COURSE_GROUP_TAG.finditer(course.get(field) or ""):
+                    name = tag.group()
+                    if is_official(name) and group_key(name) == group_key(detected.name):
+                        detected.name = preferred_name(detected.name, name)
+                        detected.direction = direction_of(detected.name)
+        return detected
+
+    if not create_missing:
+        return None
+
+    name = explicit
+    key = parse_group_name(name or "")
+    if not name:
+        direction, course, number = extract_student_group_info(courses)
+        key = parse_group_name(f"{direction}-{course}{number:02d}") if direction and course else None
+        name = official_name(key) if key else (f"{direction}-{course}{number:02d}" if direction and course else None)
+    elif key:
+        name = official_name(key)
+    if not name:
+        return None
+    existing = await find_group(db, name)
+    if existing is not None:
+        return existing
+    course_match = re.search(r"\d", name)
+    course = key.course if key else int(course_match.group()) if course_match else 1
+    group = Group(name=name, course=course, direction=direction_of(name))
+    db.add(group)
+    await db.flush()
+    return group
 
 
 async def authenticate_and_detect_student(
@@ -613,43 +668,7 @@ async def authenticate_and_detect_student(
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=timeout_seconds)
         cookies = client.cookies()
 
-    groups = list(await db.scalars(select(Group)))
-    detected_group = match_student_group(courses, profile_html, groups)
-
-    if detected_group is None:
-        # 1. Если группа была явно указана в профиле (например "ПрИ-401"), но отсутствует в known_groups
-        explicit_name = extract_group_from_profile_html(profile_html)
-        if explicit_name:
-            existing = await db.scalar(select(Group).where(Group.name == explicit_name))
-            if existing is not None:
-                detected_group = existing
-            else:
-                c_match = re.search(r"(\d)", explicit_name)
-                c_num = int(c_match.group(1)) if c_match else 1
-                detected_group = Group(
-                    name=explicit_name,
-                    course=c_num,
-                    direction=direction_of(explicit_name),
-                )
-                db.add(detected_group)
-                await db.flush()
-
-    if detected_group is None:
-        # 2. Если группы нет в профиле — определяем по учебным курсам Moodle
-        direction, course_num, group_idx = extract_student_group_info(courses, profile_html)
-        if direction and course_num:
-            canonical_name = f"{direction}-{course_num}{group_idx:02d}"
-            existing = await db.scalar(select(Group).where(Group.name == canonical_name))
-            if existing is not None:
-                detected_group = existing
-            else:
-                detected_group = Group(
-                    name=canonical_name,
-                    course=course_num,
-                    direction=direction,
-                )
-                db.add(detected_group)
-                await db.flush()
+    detected_group = await detect_student_group(db, courses, profile_html)
 
     if detected_group is None:
         raise MoodleGroupError()

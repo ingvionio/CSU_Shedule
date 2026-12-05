@@ -13,6 +13,7 @@ export type LessonStatus = 'regular' | 'changed' | 'cancelled' | 'moved_out' | '
 export type Group = {
   id: number
   name: string
+  display_name: string
   course: number
   level: 'bachelor' | 'master'
   /** Направление (поток): «ПИ», «ПрИ», «БИ». null — не распознано по названию. */

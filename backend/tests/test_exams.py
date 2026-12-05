@@ -146,7 +146,7 @@ async def test_student_sorted_status_dates_and_groups(exam_db):
     last = result[-1]
     assert last["status"] == "changed" and last["change"] == {"original": {"room": "132"}}
     assert last["type"] == {"code": "retake", "name": "Пересдача"}
-    assert last["event"]["groups"] == [g.name for g in groups[:2]]
+    assert last["event"]["groups"] == [g.display_name for g in groups[:2]]
     assert [e["id"] for e in await week_events(client, groups[1].id)] == [last["id"]]
     assert await week_events(client, groups[2].id) == []
     previous = (await client.get(f"/api/v1/groups/{groups[0].id}/schedule?events=1&week=5")).json()

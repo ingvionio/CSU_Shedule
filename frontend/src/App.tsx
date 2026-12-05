@@ -168,6 +168,12 @@ export function App() {
   const queryClient = useQueryClient()
 
   useEffect(() => {
+    if (studentSession?.profile.group_id == null) return
+    void queryClient.invalidateQueries({ queryKey: ['groups'] })
+    void queryClient.invalidateQueries({ queryKey: ['schedule', studentSession.profile.group_id] })
+  }, [studentSession?.profile.group_id, studentSession?.profile.group_name, queryClient])
+
+  useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000)
     return () => window.clearInterval(timer)
   }, [])
@@ -455,7 +461,7 @@ export function App() {
                 ? 'Институт ИТ · ЧелГУ'
                 : needsLogin
                   ? 'Институт ИТ ЧелГУ · Вход через Moodle'
-                  : `Институт ИТ · ${selectedGroup?.name ?? studentSession?.profile.group_name ?? 'ЧелГУ'}`
+                  : `Институт ИТ · ${(selectedGroup?.display_name ?? selectedGroup?.name) ?? studentSession?.profile.group_name ?? 'ЧелГУ'}`
           }
           onBack={
             studentSession && (view === 'messages' || view === 'session') ? backToSchedule
@@ -524,7 +530,7 @@ export function App() {
                       <div className="profile-detail">
                         <span className="field-label" style={{ margin: 0 }}>Академическая группа</span>
                         <strong className="profile-group">
-                          {selectedGroup?.name ?? studentSession.profile.group_name ?? '—'}
+                          {(selectedGroup?.display_name ?? selectedGroup?.name) ?? studentSession.profile.group_name ?? '—'}
                         </strong>
                       </div>
                     </div>
@@ -592,7 +598,7 @@ export function App() {
                             className={`group-option ${groupId === group.id ? 'selected' : ''}`}
                             onClick={() => chooseGroup(group)}
                           >
-                            {group.name}
+                            {group.display_name ?? group.name}
                           </button>
                         ))}
                       </div>
@@ -694,7 +700,7 @@ export function App() {
                   {schedule.data && (<div className="view-pane" key={view}>
                     {view === 'week' ? (
                       <StudentWeekGrid
-                        groupName={schedule.data.group.name}
+                        groupName={schedule.data.group.display_name ?? schedule.data.group.name}
                         days={days}
                         slots={timeSlots.data ?? []}
                         currentMinutes={currentMinutes}
@@ -737,7 +743,7 @@ export function App() {
                           <DaySchedule
                             schedulePending={week?.schedule_pending}
                             day={days[selectedDay]}
-                            groupName={schedule.data.group.name}
+                            groupName={schedule.data.group.display_name ?? schedule.data.group.name}
                             onLessonClick={mobileCards && studentSession && personalNotes.isSuccess ? openNote : undefined}
                             renderLessonExtras={
                               studentSession

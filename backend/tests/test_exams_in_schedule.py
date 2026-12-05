@@ -38,7 +38,7 @@ async def test_mixed_day_order_and_event_contract(stream_client, stream_db):
         "subject": "Экзамен", "type": {"code": "exam", "name": "Экзамен"},
         "room": "132", "teacher": "Иванов", "online_url": None, "subgroup": None,
         "status": "regular", "change": None,
-        "event": {"kind": "session", "note": "Взять зачётку", "groups": ["ИТ1-ПИб-11", "ИТ1-ПрИб-11"]},
+        "event": {"kind": "session", "note": "Взять зачётку", "groups": ["ИТ1-ПИб-11 (ПИ-11)", "ИТ1-ПрИб-11 (ПрИ-11)"]},
     }
     assert items[3]["slot"] is None and items[3]["end_time"] is None
     assert len(data["days"]) == 6

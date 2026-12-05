@@ -28,7 +28,7 @@ class Semester(Base):
 
 
 class Group(Base):
-    """Учебная группа. `name` хранится ровно так, как написано в Excel."""
+    """Учебная группа с официальным именем, если оно известно."""
 
     __tablename__ = "groups"
 
@@ -38,6 +38,12 @@ class Group(Base):
     # Направление подготовки (поток): «ПИ», «ПрИ», «БИ». Заполняется из названия.
     direction: Mapped[str | None] = mapped_column(String(8), nullable=True, index=True)
     moodle_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    @property
+    def display_name(self) -> str:
+        from app.services.group_names import display_name
+
+        return display_name(self.name)
 
     __table_args__ = (CheckConstraint("course BETWEEN 1 AND 6", name="ck_groups_course"),)
 

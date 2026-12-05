@@ -151,7 +151,7 @@ export const api = {
   notes: (token: string) => request<PersonalNote[]>('/me/notes', { token }),
   saveNote: (token: string, body: NoteInput) => request<PersonalNote>('/me/notes', { method: 'POST', token, body }),
   deleteNote: (token: string, id: number, version: number) => request<void>(`/me/notes/${id}?version=${version}`, { method: 'DELETE', token }),
-  groups: () => request<Group[]>('/groups'),
+  groups: (query = '') => request<Group[]>(`/groups${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   timeSlots: () => request<TimeSlot[]>('/time-slots'),
   lessonTypes: () => request<LessonType[]>('/lesson-types'),
   currentWeek: () => request<CurrentWeek>('/weeks/current'),
