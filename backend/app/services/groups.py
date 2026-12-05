@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Group
+from app.services.group_names import MASTER_DIRECTIONS, direction_name, group_key, parse_group_name, preferred_name
 
 # Магистерские коды раньше бакалаврских, чтобы потоки не смешивались.
-MASTER_DIRECTIONS = ("МПрИ", "МИТ", "МПИ", "МБИ")
 DIRECTION_PATTERN = re.compile("(" + "|".join((*MASTER_DIRECTIONS, "ПрИ", "ПИ", "БИ")) + ")")
 
 
@@ -19,25 +19,15 @@ def level_of(direction: str | None) -> Literal["bachelor", "master"]:
     return "master" if direction in MASTER_DIRECTIONS else "bachelor"
 
 
-def group_key(name: str) -> str:
-    """Ключ сравнения названий: без пробелов, дефисов и регистра («ПрИ-402» == «ПрИ 402»)."""
-    return re.sub(r"[\s\-_—–]", "", name).lower()
-
-
 async def find_group(session: AsyncSession, name: str) -> Group | None:
-    """Группа с этим названием, в том числе записанным иначе.
-
-    Вход через Moodle может создать группу раньше загрузки расписания и под
-    другим написанием («ПрИ-402» вместо «ПрИ 402»). Такую группу не дублируем,
-    а переименовываем так, как в файле: студенты и их данные остаются при ней.
-    """
+    """Ищет по общему ключу; официальное имя имеет приоритет над старым."""
     group = await session.scalar(select(Group).where(Group.name == name))
     if group is not None:
         return group
     key = group_key(name)
     group = next((item for item in await session.scalars(select(Group).order_by(Group.id)) if group_key(item.name) == key), None)
     if group is not None:
-        group.name = name
+        group.name = preferred_name(group.name, name)
     return group
 
 
@@ -51,5 +41,8 @@ async def existing_group_ids(session: AsyncSession, names: list[str]) -> dict[st
 
 def direction_of(name: str) -> str | None:
     """«ИТ1-ПрИб-11» -> «ПрИ», «ПИ 201» -> «ПИ». Неизвестное направление — None."""
+    key = parse_group_name(name)
+    if key:
+        return direction_name(key)
     match = DIRECTION_PATTERN.search(name)
     return match.group(1) if match else None

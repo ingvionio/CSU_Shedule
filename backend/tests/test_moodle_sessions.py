@@ -25,6 +25,9 @@ def login(bare_client, test_groups, monkeypatch):
     monkeypatch.setattr(get_settings(), "moodle_mock", True)
 
     async def perform(username="session-owner", device="session-device-0001"):
+        monkeypatch.setattr(moodle.MoodleClient, "get_profile_info", AsyncMock(return_value=(
+            "Студент", f"mock_{hash(username) % 100000}", "", "",
+        )))
         response = await bare_client.post(f"{API}/auth/moodle/login", json={
             "username": username, "password": "never-store-this-password", "device_key": device,
         })
@@ -33,6 +36,87 @@ def login(bare_client, test_groups, monkeypatch):
         return body, {"Authorization": f"Bearer {body['access_token']}"}
 
     return perform
+
+
+@pytest.mark.parametrize("late_logout", [False, True])
+async def test_refresh_redetects_profile_group_with_one_profile_fetch(login, monkeypatch, bare_client, late_logout):
+    from sqlalchemy import delete
+    from app.models import Group, Message, MessageRecipient
+
+    body, headers = await login()
+    now = datetime.now(timezone.utc)
+    user_id = body["profile"]["id"]
+    async with SessionLocal() as db:
+        group = Group(name="МПИ 101", course=1, direction="МПИ")
+        db.add(group)
+        await db.flush()
+        message = Message(title="Магистрам", body="Текст", target={"type": "group", "group_ids": [group.id]})
+        db.add(message)
+        user = await db.get(User, user_id)
+        previous_group_id = user.group_id
+        user.moodle_refresh_at = now - timedelta(seconds=1)
+        moodle_id, group_id = user.moodle_id, group.id
+        await db.commit()
+        message_id = message.id
+
+    async def profile():
+        if late_logout:
+            assert (await bare_client.post(f"{API}/auth/moodle/forget", headers=headers)).status_code == 200
+        return "Студент", moodle_id, "", "<dt>Учебная группа</dt><dd>ИТ1-ПИм-11</dd>"
+
+    monkeypatch.setattr(get_settings(), "moodle_mock", False)
+    profile_mock = AsyncMock(side_effect=profile)
+    courses = AsyncMock(side_effect=AssertionError("Курсы не должны загружаться при продлении"))
+    monkeypatch.setattr(moodle.MoodleClient, "get_profile_info", profile_mock)
+    monkeypatch.setattr(moodle.MoodleClient, "get_enrolled_courses", courses)
+    monkeypatch.setattr(moodle.MoodleClient, "touch_session", AsyncMock(return_value=600))
+    await moodle_sessions._refresh_one(user_id, now)
+    profile_mock.assert_awaited_once()
+    courses.assert_not_awaited()
+    async with SessionLocal() as db:
+        user = await db.get(User, user_id)
+        assert user.group_id == (previous_group_id if late_logout else group_id)
+        attached = await db.scalar(select(MessageRecipient).where(MessageRecipient.message_id == message_id,
+                                                                 MessageRecipient.user_id == user_id))
+        assert (attached is not None) is (not late_logout)
+        assert (await db.get(Group, group_id)).name == ("МПИ 101" if late_logout else "ИТ1-ПИм-11")
+        await db.execute(delete(Message).where(Message.id == message_id))
+        await db.execute(delete(Group).where(Group.id == group_id))
+        await db.commit()
+
+
+@pytest.mark.parametrize("profile_group", ["ИТ6-ПИм-69", "КБ-699"])
+async def test_refresh_unknown_profile_group_preserves_groups_and_student(login, monkeypatch, profile_group):
+    from app.models import Group
+
+    body, _ = await login()
+    now = datetime.now(timezone.utc)
+    user_id = body["profile"]["id"]
+    async with SessionLocal() as db:
+        user = await db.get(User, user_id)
+        previous_group_id, moodle_id = user.group_id, user.moodle_id
+        previous_groups = (await db.execute(select(Group.id, Group.name).order_by(Group.id))).all()
+        user.moodle_refresh_at = now - timedelta(seconds=1)
+        await db.commit()
+
+    monkeypatch.setattr(get_settings(), "moodle_mock", False)
+    profile = AsyncMock(return_value=(
+        "Студент", moodle_id, "", f"<dt>Учебная группа</dt><dd>{profile_group}</dd>",
+    ))
+    courses = AsyncMock(side_effect=AssertionError("Курсы не должны загружаться при продлении"))
+    monkeypatch.setattr(moodle.MoodleClient, "get_profile_info", profile)
+    monkeypatch.setattr(moodle.MoodleClient, "get_enrolled_courses", courses)
+    monkeypatch.setattr(moodle.MoodleClient, "touch_session", AsyncMock(return_value=600))
+
+    await moodle_sessions._refresh_one(user_id, now)
+
+    profile.assert_awaited_once()
+    courses.assert_not_awaited()
+    async with SessionLocal() as db:
+        user = await db.get(User, user_id)
+        assert user.group_id == previous_group_id
+        assert user.moodle_timeout_seconds == 600
+        assert (await db.execute(select(Group.id, Group.name).order_by(Group.id))).all() == previous_groups
 
 
 async def test_only_ciphertext_is_stored_and_bound_to_user(login):

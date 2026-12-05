@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ChevronDown, FileSpreadsheet, Upload, X } from 'lucide-react'
 import { ApiError } from '../../api/client'
-import { useAdminExams, useExamImports, useExamMutations } from '../../api/queries'
+import { useAdminExams, useExamImports, useExamMutations, useGroupSearch } from '../../api/queries'
 import type { ExamEvent, ExamImportReport, ExamInput, ExamKind, ExamType, Group } from '../../api/types'
 import { AdminExamCard, examDateLabel, examTypeLabels } from './AdminExamCard'
 
@@ -20,6 +20,9 @@ export function ExamForm({ event, groups, busy, onSave, onClose, onToggleCancel,
     note: event?.note ?? null, group_ids: event?.groups.map(group => group.id) ?? [],
   }))
   const [error, setError] = useState('')
+  const [groupQuery, setGroupQuery] = useState('')
+  const groupSearch = useGroupSearch(groupQuery)
+  const visibleGroups = groupQuery.trim() ? groupSearch.data ?? [] : groups
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
@@ -55,8 +58,11 @@ export function ExamForm({ event, groups, busy, onSave, onClose, onToggleCancel,
         <label className="admin-field">Аудитория<input className="text-field" maxLength={200} value={form.room ?? ''} onChange={e => setForm({ ...form, room: e.target.value || null })} /></label>
         <label className="admin-field">Примечание<textarea className="text-field" value={form.note ?? ''} onChange={e => setForm({ ...form, note: e.target.value || null })} /></label>
         <fieldset className="exam-group-picker"><legend>Группы</legend>
-          {groups.map(group => <label key={group.id}><input type="checkbox" checked={form.group_ids.includes(group.id)}
-            onChange={e => setForm({ ...form, group_ids: e.target.checked ? [...form.group_ids, group.id] : form.group_ids.filter(id => id !== group.id) })} />{group.name}</label>)}
+          <label className="admin-field">Поиск группы<input className="text-field" value={groupQuery}
+            onChange={event => setGroupQuery(event.target.value)} placeholder="Название группы" /></label>
+          {groupSearch.isError && <p role="alert">Не удалось найти группы</p>}
+          {visibleGroups.map(group => <label key={group.id}><input type="checkbox" checked={form.group_ids.includes(group.id)}
+            onChange={e => setForm({ ...form, group_ids: e.target.checked ? [...form.group_ids, group.id] : form.group_ids.filter(id => id !== group.id) })} />{group.display_name ?? group.name}</label>)}
         </fieldset>
       </fieldset>
       {error && <p className="error-note" role="alert">{error}</p>}
@@ -174,7 +180,7 @@ export function AdminExams({ token, groups, onUnauthorized }: { token: string; g
         <option value="">Все курсы</option>{[1, 2, 3, 4, 5, 6].map(course => <option key={course} value={course}>{course}</option>)}
       </select></label>
       <label className="admin-field">Группа<select className="select-field" value={filters.group_id} onChange={e => setFilters({ ...filters, group_id: e.target.value })}>
-        <option value="">Все группы</option>{groups.filter(group => !filters.course || String(group.course) === filters.course).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+        <option value="">Все группы</option>{groups.filter(group => !filters.course || String(group.course) === filters.course).map(group => <option key={group.id} value={group.id}>{group.display_name ?? group.name}</option>)}
       </select></label>
     </div>
     {events.isPending && <p>Загружаем события…</p>}

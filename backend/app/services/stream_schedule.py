@@ -80,7 +80,7 @@ async def build_stream_schedule(
                                          if candidate[1]["status"] == item["status"]), candidates[0])
                 details = _differences(day, item, other_day, other)
                 if details:
-                    differences.append(f"{group.name}: {', '.join(details)}")
+                    differences.append(f"{group.display_name}: {', '.join(details)}")
             common.append({**item, "note_key": None, "stream_diff": differences or None})
         result.append({**day, "lessons": common})
     return info, result

@@ -92,7 +92,7 @@ async def test_different_room(stream_client, stream_db, headers):
         lesson.room = Room(name="326")
         await db.commit()
     item, = lessons((await stream(stream_client, headers)).json())
-    assert item["stream_diff"] == ["ИТ1-ПИб-11: ауд. 326"]
+    assert item["stream_diff"] == ["ИТ1-ПИб-11 (ПИ-11): ауд. 326"]
 
 
 async def test_stream_replacement_matches_original_subject_and_time(stream_client, headers):
@@ -110,7 +110,7 @@ async def test_cancel_only_one_group(stream_client, headers):
     assert (await override(stream_client, headers, ids=(2,), source_lesson_id=3, kind="cancel")).status_code == 201
     item, = lessons((await stream(stream_client, headers)).json())
     assert item["status"] == "regular"
-    assert item["stream_diff"] == ["ИТ1-ПИб-11: отменена"]
+    assert item["stream_diff"] == ["ИТ1-ПИб-11 (ПИ-11): отменена"]
 
 
 async def test_added_lessons_match_only_shared_batch(stream_client, headers):

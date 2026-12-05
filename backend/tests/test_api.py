@@ -41,7 +41,7 @@ async def test_структура_ответа_недели(client, group_ids):
     data = (await client.get(f"/api/v1/groups/{group_ids['ПИ 201']}/schedule", params={"week": 7})).json()
 
     assert data["group"] == {
-        "id": group_ids["ПИ 201"], "name": "ПИ 201", "course": 2,
+        "id": group_ids["ПИ 201"], "name": "ПИ 201", "display_name": "ПИ 201", "course": 2,
         "direction": "ПИ", "level": "bachelor",
     }
     assert data["week"] == {

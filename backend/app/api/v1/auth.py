@@ -30,7 +30,7 @@ def profile_out(user: User) -> StudentProfileOut:
         id=user.id,
         full_name=user.full_name,
         group_id=user.group_id,
-        group_name=user.group.name if user.group else None,
+        group_name=user.group.display_name if user.group else None,
         moodle_username=user.moodle_username,
         moodle_auth_error=bool(user.moodle_auth_error),
     )

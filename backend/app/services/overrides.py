@@ -97,7 +97,7 @@ async def create_overrides(
 
         targets = [source] if source.group_id == group.id else await _matching_lessons(session, semester, source, group, data.date)
         if not targets:
-            missing.append(group.name)
+            missing.append(group.display_name)
             continue
         for lesson in targets:
             # Новое изменение пары на ту же дату заменяет прежнее.
@@ -333,7 +333,7 @@ async def _check_conflicts(session: AsyncSession, semester: Semester, created: l
                 continue
             if mine["start_time"] < other["end_time"] and other["start_time"] < mine["end_time"]:
                 raise OverrideError(
-                    f"{group.name}, {day:%d.%m.%Y}: пара {mine['start_time']}–{mine['end_time']} "
+                    f"{group.display_name}, {day:%d.%m.%Y}: пара {mine['start_time']}–{mine['end_time']} "
                     f"пересекается с «{other['subject']}» {other['start_time']}–{other['end_time']}",
                     409,
                 )

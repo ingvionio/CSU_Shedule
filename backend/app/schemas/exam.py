@@ -3,6 +3,7 @@ import datetime as dt
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
+from app.services.group_names import display_name
 
 ExamKind = Literal["session", "retake"]
 ExamType = Literal["consultation", "exam", "credit", "graded_credit", "other"]
@@ -22,6 +23,10 @@ class ExamGroupOut(BaseModel):
     id: int
     name: str
     course: int
+
+    @field_serializer("name")
+    def serialize_name(self, name: str) -> str:
+        return display_name(name)
 
 
 class ExamFields(BaseModel):

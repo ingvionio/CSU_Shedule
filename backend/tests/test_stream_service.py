@@ -63,7 +63,7 @@ async def test_room_teacher_type_and_time_differences(stream_factory):
     async with stream_factory() as db:
         (await db.get(Lesson, 3)).room = Room(name="326")
         await db.commit()
-        assert items(await build(db))[0]["stream_diff"] == ["ИТ1-ПИб-11: ауд. 326"]
+        assert items(await build(db))[0]["stream_diff"] == ["ИТ1-ПИб-11 (ПИ-11): ауд. 326"]
         await change(db, (2,), kind="replace", source_lesson_id=3, start_time="18:00", end_time="19:30",
                subject="Другой предмет", lesson_type="practice", teacher="Другой преподаватель")
         details = " ".join(items(await build(db))[0]["stream_diff"])
@@ -87,9 +87,9 @@ async def test_single_group_cancellation(stream_factory):
     async with stream_factory() as db:
         await change(db, (2,), kind="cancel", source_lesson_id=3)
         item, = items(await build(db))
-        assert item["status"] == "regular" and item["stream_diff"] == ["ИТ1-ПИб-11: отменена"]
+        assert item["status"] == "regular" and item["stream_diff"] == ["ИТ1-ПИб-11 (ПИ-11): отменена"]
         reverse, = items(await build(db, (2, 1)))
-        assert reverse["status"] == "cancelled" and reverse["stream_diff"] == ["ИТ1-ПрИб-11: без изменений"]
+        assert reverse["status"] == "cancelled" and reverse["stream_diff"] == ["ИТ1-ПрИб-11 (ПрИ-11): без изменений"]
 
 
 async def test_added_batch_identity(stream_factory):

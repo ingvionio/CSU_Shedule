@@ -14,6 +14,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.group_names import parse_group_name
+
 from app.models import Group, Message, ProductEvent, PushSubscription, User
 from app.services import product_events as ev
 
@@ -238,7 +240,9 @@ async def _retention(db: AsyncSession, period: Period, today: date) -> list[dict
 
 
 def level_of_group(name: str) -> str:
-    """Магистратура — группы, чьё название начинается с «М» (МИТ 101, МПрИ 201…); остальные — бакалавриат."""
+    key = parse_group_name(name)
+    if key:
+        return key.level
     return "master" if name.strip()[:1] in ("М", "M") else "bachelor"
 
 
@@ -246,7 +250,7 @@ async def _groups(db: AsyncSession, period: Period, active_users: set[int]) -> l
     """Охват групп: сколько студентов каждой группы вошли в приложение. Размер группы нам неизвестен."""
     stats: dict[int, dict] = {
         group.id: {
-            "id": group.id, "name": group.name, "course": group.course, "level": level_of_group(group.name),
+            "id": group.id, "name": group.display_name, "course": group.course, "level": level_of_group(group.name),
             "users": 0, "new": 0, "active": 0,
         }
         for group in await db.scalars(select(Group).order_by(Group.course, Group.name))
@@ -444,7 +448,7 @@ async def _user_rows(db: AsyncSession, users: list[User], now: datetime) -> list
             {
                 "id": user.id,
                 "full_name": user.full_name,
-                "group": {"id": user.group.id, "name": user.group.name, "course": user.group.course} if user.group else None,
+                "group": {"id": user.group.id, "name": user.group.display_name, "course": user.group.course} if user.group else None,
                 "created_at": as_utc(user.created_at),
                 "last_seen_at": seen,
                 "active_days_30": len(days.get(user.id, ())),

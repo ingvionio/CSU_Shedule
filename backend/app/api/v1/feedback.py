@@ -98,7 +98,7 @@ def _admin_out(message: FeedbackMessage) -> AdminFeedbackOut:
         address=message.certificate_address,
         status=message.status,
         group_id=message.group_id,
-        group_name=message.group.name if message.group else None,
+        group_name=message.group.display_name if message.group else None,
         author_name=message.author_name,
         contact=message.contact,
         contact_is_email=feedback_service.is_email(message.contact),

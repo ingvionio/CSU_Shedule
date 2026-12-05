@@ -340,5 +340,5 @@ def _serialize_exam(event: ExamEvent, slots: dict[time, int]) -> dict:
         "type": {"code": code, "name": EVENT_TYPE_NAMES[code]},
         "status": "cancelled" if event.cancelled else "changed" if original else "regular",
         "change": {"original": original} if original and not event.cancelled else None,
-        "event": {"kind": event.kind, "note": event.note, "groups": [group.name for group in event.groups]},
+        "event": {"kind": event.kind, "note": event.note, "groups": [group.display_name for group in event.groups]},
     }

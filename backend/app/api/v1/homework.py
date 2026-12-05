@@ -30,7 +30,7 @@ async def _out(db: AsyncSession, item: GroupHomework, user_id: int) -> HomeworkO
     return HomeworkOut(
         id=item.id,
         group_id=item.group_id,
-        group_name=item.group.name,
+        group_name=item.group.display_name,
         lesson_id=item.lesson_id,
         lesson_date=item.lesson_date,
         subject=item.subject.name if item.subject else None,

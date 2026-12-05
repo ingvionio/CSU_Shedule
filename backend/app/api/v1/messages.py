@@ -109,7 +109,7 @@ async def students(
             id=user.id,
             full_name=user.full_name,
             group_id=user.group_id,
-            group_name=user.group.name if user.group else None,
+            group_name=user.group.display_name if user.group else None,
             course=user.group.course if user.group else None,
         )
         for user in await messages_service.list_students(db, q, course, group_id)

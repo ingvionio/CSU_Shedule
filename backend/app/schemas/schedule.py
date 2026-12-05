@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.services.groups import level_of
+from app.services.group_names import display_name, parse_group_name
 
 LessonStatusLiteral = Literal["regular", "changed", "cancelled", "moved_out", "moved_in", "added"]
 ParityLiteral = Literal["odd", "even"]
@@ -23,8 +24,14 @@ class GroupOut(BaseModel):
 
     @computed_field
     @property
+    def display_name(self) -> str:
+        return display_name(self.name)
+
+    @computed_field
+    @property
     def level(self) -> Literal["bachelor", "master"]:
-        return level_of(self.direction)
+        key = parse_group_name(self.name)
+        return key.level if key else level_of(self.direction)
 
 
 class DirectionOut(BaseModel):

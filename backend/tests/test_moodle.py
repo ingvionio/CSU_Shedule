@@ -221,7 +221,7 @@ async def test_moodle_mock_login(bare_client, monkeypatch):
     data = resp.json()
     assert "access_token" in data
     assert data["profile"]["full_name"] == "Студент Ivanov_ит1-приб-11"
-    assert data["profile"]["group_name"] == "ИТ1-ПрИб-11"
+    assert data["profile"]["group_name"] == "ИТ1-ПрИб-11 (ПрИ-11)"
     assert data["profile"]["moodle_username"] == "ivanov_ит1-приб-11"
 
     # Проверяем эндпоинт /me
@@ -259,3 +259,30 @@ def test_extract_group_from_profile_html():
     # Проверка работы match_student_group напрямую из HTML профиля
     g = Group(id=50, name="ПрИ-401", course=4, direction="ПрИ")
     assert match_student_group([], profile_html, [g]) == g
+
+
+def test_profile_master_alias_and_level_are_authoritative():
+    profile = "<dt>Учебная группа</dt><dd>ИТ1-ПИм-11</dd>"
+    bachelor = Group(id=1, name="ИТ1-ПИб-11", course=1, direction="ПИ")
+    master = Group(id=2, name="МПИ 101", course=1, direction="МПИ")
+    courses = [{"fullname": "Программирование (ПИ-1)"}]
+    assert match_student_group(courses, profile, [bachelor, master]) is master
+    assert match_student_group(courses, profile, [bachelor]) is None
+
+
+@pytest.mark.parametrize("tag", ["ИТ1-ПИм-12", "МПИ-12", "МПИ 102"])
+def test_official_and_short_course_tags(tag):
+    from app.services.moodle import extract_student_group_info
+
+    courses = [{"fullname": f"Исследовательский семинар ({tag}) 2026-2027"}]
+    assert extract_student_group_info(courses) == ("МПИ", 1, 2)
+    master = Group(id=1, name="МПИ 102", course=1, direction="МПИ")
+    assert match_student_group(courses, "", [master]) is master
+
+
+@pytest.mark.parametrize("name", ["МПИ 101", "МПИ–11", "ИТ1 ПИм 11"])
+def test_profile_text_preserves_group_separators(name):
+    from app.services.moodle import extract_group_from_profile_html
+
+    html = f'<div class="userprofile"><li>Учебная группа: {name}</li></div>'
+    assert extract_group_from_profile_html(html) == name
