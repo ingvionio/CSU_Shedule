@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -98,9 +100,11 @@ async def acknowledge(message_id: int, user: User = Depends(current_student), db
 
 
 @admin_router.get("/users", response_model=list[StudentOut], summary="Студенты с профилем — для адресации")
+@admin_router.get("/messages/students", response_model=list[StudentOut], summary="Студенты с профилем — для адресации")
 async def students(
     q: str | None = Query(default=None, max_length=100, description="Часть ФИО"),
     course: int | None = Query(default=None, ge=1, le=6),
+    level: Literal["bachelor", "master"] | None = None,
     group_id: int | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> list[StudentOut]:
@@ -112,7 +116,7 @@ async def students(
             group_name=user.group.display_name if user.group else None,
             course=user.group.course if user.group else None,
         )
-        for user in await messages_service.list_students(db, q, course, group_id)
+        for user in await messages_service.list_students(db, q, course, group_id, level=level)
     ]
 
 

@@ -135,6 +135,7 @@ function MessageComposer({
   const [importance, setImportance] = useState<Importance>('normal')
   const [type, setType] = useState<MessageTargetType>('group')
   const [courses, setCourses] = useState<number[]>([])
+  const [masterCourses, setMasterCourses] = useState<number[]>([])
   const [directions, setDirections] = useState<string[]>([])
   const [groupIds, setGroupIds] = useState<number[]>([])
   const [students, setStudents] = useState<Student[]>([])
@@ -143,7 +144,7 @@ function MessageComposer({
   const directionList = useDirections()
 
   const target: MessageTarget = { type }
-  if (type === 'course') target.courses = courses
+  if (type === 'course') Object.assign(target, { courses, master_courses: masterCourses })
   if (type === 'direction') Object.assign(target, { directions, courses })
   if (type === 'group') target.group_ids = groupIds
   if (type === 'students') target.user_ids = students.map((student) => student.id)
@@ -151,7 +152,7 @@ function MessageComposer({
   /** Почему отправить нельзя; пустая строка — можно. */
   const problem = !title.trim() || !body.trim()
     ? 'Заполните заголовок и текст.'
-    : (type === 'course' && !courses.length) || (type === 'direction' && !directions.length)
+    : (type === 'course' && !courses.length && !masterCourses.length) || (type === 'direction' && !directions.length)
       || (type === 'group' && !groupIds.length) || (type === 'students' && !students.length)
       ? 'Выберите, кому отправить.'
       : ''
@@ -217,12 +218,24 @@ function MessageComposer({
       {(type === 'course' || type === 'direction') && (
         <>
           <span className="field-label">
-            Курс {type === 'direction' && <span className="optional">— не выбран, значит все курсы</span>}
+            {type === 'course' ? 'Бакалавриат' : <>Курс <span className="optional">— не выбран, значит все курсы</span></>}
           </span>
           <div className="choice-row">
             {COURSES.map((course) => (
               <button type="button" key={course} className={`choice ${courses.includes(course) ? 'selected' : ''}`}
                 onClick={() => setCourses((value) => toggle(value, course))}>{course}</button>
+            ))}
+          </div>
+        </>
+      )}
+
+      {type === 'course' && (
+        <>
+          <span className="field-label">Магистратура</span>
+          <div className="choice-row">
+            {[1, 2].map((course) => (
+              <button type="button" key={course} className={`choice ${masterCourses.includes(course) ? 'selected' : ''}`}
+                onClick={() => setMasterCourses((value) => toggle(value, course))}>{course}</button>
             ))}
           </div>
         </>
@@ -248,10 +261,17 @@ function GroupPicker({ groups, selected, onChange }: { groups: Group[]; selected
   const [query, setQuery] = useState('')
   const search = useGroupSearch(query)
   const visibleGroups = query.trim() ? search.data ?? [] : groups
+  // Магистры 1 курса — отдельным блоком, а не вместе с первокурсниками-бакалаврами.
   const byCourse = useMemo(() => {
-    const result = new Map<number, Group[]>()
-    for (const group of visibleGroups) result.set(group.course, [...(result.get(group.course) ?? []), group])
-    return [...result.entries()].sort(([a], [b]) => a - b)
+    const result = new Map<string, Group[]>()
+    for (const group of visibleGroups) {
+      const key = `${group.level === 'master' ? 1 : 0}:${group.course}`
+      result.set(key, [...(result.get(key) ?? []), group])
+    }
+    return [...result.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, items]) => {
+      const [master, course] = key.split(':')
+      return [key, master === '1' ? `Магистратура, ${course} курс` : `${course} курс`, items] as const
+    })
   }, [visibleGroups])
 
   return (
@@ -259,9 +279,9 @@ function GroupPicker({ groups, selected, onChange }: { groups: Group[]; selected
       <label className="admin-field">Поиск группы<input className="text-field" value={query}
         onChange={(event) => setQuery(event.target.value)} placeholder="Название группы" /></label>
       {search.isError && <p role="alert">Не удалось найти группы</p>}
-      {byCourse.map(([course, items]) => (
-        <fieldset key={course} className="stream-groups">
-          <legend>{course} курс</legend>
+      {byCourse.map(([key, title, items]) => (
+        <fieldset key={key} className="stream-groups">
+          <legend>{title}</legend>
           {items.map((group) => (
             <label key={group.id}>
               <input type="checkbox" checked={selected.includes(group.id)} onChange={() => onChange(toggle(selected, group.id))} />
@@ -277,11 +297,17 @@ function GroupPicker({ groups, selected, onChange }: { groups: Group[]; selected
 function StudentPicker({ token, selected, onChange }: { token: string; selected: Student[]; onChange: (students: Student[]) => void }) {
   const [query, setQuery] = useState('')
   const [debounced, setDebounced] = useState('')
+  const [courseFilter, setCourseFilter] = useState('')
   useEffect(() => {
     const timer = window.setTimeout(() => setDebounced(query.trim()), 300)
     return () => window.clearTimeout(timer)
   }, [query])
-  const found = useStudents(token, { q: debounced || undefined }, debounced.length >= 2)
+  const [level, course] = courseFilter.split(':')
+  const found = useStudents(token, {
+    q: debounced || undefined,
+    course: course ? Number(course) : undefined,
+    level: level === 'bachelor' || level === 'master' ? level : undefined,
+  }, debounced.length >= 2 || Boolean(courseFilter))
   const selectedIds = selected.map((student) => student.id)
 
   return (
@@ -289,6 +315,14 @@ function StudentPicker({ token, selected, onChange }: { token: string; selected:
       <label className="admin-field">
         <span>Поиск по ФИО</span>
         <input className="text-field" placeholder="Хотя бы две буквы" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <label className="admin-field">
+        <span>Курс</span>
+        <select className="text-field" value={courseFilter} onChange={(event) => setCourseFilter(event.target.value)}>
+          <option value="">Все курсы</option>
+          {COURSES.map((course) => <option key={course} value={`bachelor:${course}`}>{course} курс</option>)}
+          {[1, 2].map((course) => <option key={`master:${course}`} value={`master:${course}`}>Магистратура, {course} курс</option>)}
+        </select>
       </label>
       {selected.length > 0 && (
         <div className="feedback-filters">
