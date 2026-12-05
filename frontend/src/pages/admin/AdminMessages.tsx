@@ -258,17 +258,24 @@ function MessageComposer({
 }
 
 function GroupPicker({ groups, selected, onChange }: { groups: Group[]; selected: number[]; onChange: (ids: number[]) => void }) {
+  // Магистры 1 курса — отдельным блоком, а не вместе с первокурсниками-бакалаврами.
   const byCourse = useMemo(() => {
-    const result = new Map<number, Group[]>()
-    for (const group of groups) result.set(group.course, [...(result.get(group.course) ?? []), group])
-    return [...result.entries()].sort(([a], [b]) => a - b)
+    const result = new Map<string, Group[]>()
+    for (const group of groups) {
+      const key = `${group.level === 'master' ? 1 : 0}:${group.course}`
+      result.set(key, [...(result.get(key) ?? []), group])
+    }
+    return [...result.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, items]) => {
+      const [master, course] = key.split(':')
+      return [key, master === '1' ? `Магистратура, ${course} курс` : `${course} курс`, items] as const
+    })
   }, [groups])
 
   return (
     <>
-      {byCourse.map(([course, items]) => (
-        <fieldset key={course} className="stream-groups">
-          <legend>{course} курс</legend>
+      {byCourse.map(([key, title, items]) => (
+        <fieldset key={key} className="stream-groups">
+          <legend>{title}</legend>
           {items.map((group) => (
             <label key={group.id}>
               <input type="checkbox" checked={selected.includes(group.id)} onChange={() => onChange(toggle(selected, group.id))} />

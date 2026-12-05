@@ -22,9 +22,9 @@ function harness() {
   const sent = []
   const searches = []
   const source = readFileSync(new URL('../src/pages/admin/AdminMessages.tsx', import.meta.url), 'utf8')
-    + '\nexport { MessageComposer, StudentPicker }'
+    + '\nexport { MessageComposer, StudentPicker, GroupPicker }'
   const code = ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText
   const exports = {}
   vm.runInNewContext(code, { exports, require(name) {
@@ -48,7 +48,7 @@ function harness() {
     return require(name)
   } })
   return {
-    render(name = 'MessageComposer') { cursor = 0; return exports[name]({ token: 'token', groups: [], selected: [], onSent() {} }) },
+    render(name = 'MessageComposer', props = {}) { cursor = 0; return exports[name]({ token: 'token', groups: [], selected: [], onSent() {}, onChange() {}, ...props }) },
     sent, searches,
   }
 }
@@ -120,4 +120,19 @@ test('клиент кодирует level в запрос списка студ�
   assert.equal(url, '/api/v1/admin/messages/students?course=1&level=master')
   await exports.api.students('token', {})
   assert.equal(url, '/api/v1/admin/messages/students?')
+})
+
+test('выбор групп: магистры отдельным блоком от бакалавров того же курса', () => {
+  const groups = [
+    { id: 1, name: 'ИТ1-ПИб-11', course: 1, level: 'bachelor' },
+    { id: 2, name: 'ИТ1-ПИм-11', course: 1, level: 'master' },
+    { id: 3, name: 'ПИ 201', course: 2, level: 'bachelor' },
+  ]
+  const tree = harness().render('GroupPicker', { groups })
+  const sets = nodes(tree).filter(node => node.type === 'fieldset').map(node => text(node).trim())
+  assert.equal(sets.length, 3)
+  assert.match(sets[0], /^1 курс.*ИТ1-ПИб-11/)
+  assert.doesNotMatch(sets[0], /ПИм/)
+  assert.match(sets[1], /^2 курс.*ПИ 201/)
+  assert.match(sets[2], /^Магистратура, 1 курс.*ИТ1-ПИм-11/)
 })
