@@ -38,6 +38,33 @@ def login(bare_client, test_groups, monkeypatch):
     return perform
 
 
+async def test_refresh_keeps_manually_locked_group(login, monkeypatch):
+    body, _ = await login()
+    now = datetime.now(timezone.utc)
+    user_id = body["profile"]["id"]
+    async with SessionLocal() as db:
+        user = await db.get(User, user_id)
+        user.group_locked = True
+        user.moodle_refresh_at = now - timedelta(seconds=1)
+        locked_group_id, moodle_id = user.group_id, user.moodle_id
+        await db.commit()
+
+    monkeypatch.setattr(get_settings(), "moodle_mock", False)
+    profile = AsyncMock(return_value=("Студент", moodle_id, "", "<dt>Учебная группа</dt><dd>ИТ1-ПИм-11</dd>"))
+    detect = AsyncMock(side_effect=AssertionError("Закреплённую группу не переопределяем"))
+    monkeypatch.setattr(moodle.MoodleClient, "get_profile_info", profile)
+    monkeypatch.setattr(moodle.MoodleClient, "touch_session", AsyncMock(return_value=600))
+    monkeypatch.setattr(moodle_sessions, "detect_student_group", detect)
+    await moodle_sessions._refresh_one(user_id, now)
+    profile.assert_awaited_once()
+    async with SessionLocal() as db:
+        user = await db.get(User, user_id)
+        assert user.group_id == locked_group_id
+        assert user.moodle_refresh_at.replace(tzinfo=None) > now.replace(tzinfo=None)
+        user.group_locked = False
+        await db.commit()
+
+
 @pytest.mark.parametrize("late_logout", [False, True])
 async def test_refresh_redetects_profile_group_with_one_profile_fetch(login, monkeypatch, bare_client, late_logout):
     from sqlalchemy import delete

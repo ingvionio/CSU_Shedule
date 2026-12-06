@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -116,7 +116,9 @@ async def _matching_users(db: AsyncSession, target: dict) -> list[User]:
     return list((await db.scalars(query)).unique().all())
 
 
-async def create_message(db: AsyncSession, data: MessageIn, admin: str, now: datetime | None = None, *, commit: bool = True) -> Message:
+async def create_message(
+    db: AsyncSession, data: MessageIn, admin: str, now: datetime | None = None, *, commit: bool = True, link: str | None = None,
+) -> Message:
     """Сохраняет сообщение, получателей и очередь push одной транзакцией."""
     now = now or datetime.now(timezone.utc)
     target = data.target.model_dump(exclude_defaults=True)
@@ -134,6 +136,7 @@ async def create_message(db: AsyncSession, data: MessageIn, admin: str, now: dat
         importance=data.importance,
         target=target,
         created_by=admin,
+        link=link,
         sent_at=now,
     )
     db.add(message)
@@ -209,6 +212,29 @@ async def unread_count(db: AsyncSession, user_id: int) -> int:
         .where(MessageRecipient.user_id == user_id, Message.deleted_at.is_(None), _pending_condition())
     )
     return await db.scalar(query) or 0
+
+
+async def set_recipient_archive(db: AsyncSession, user_id: int, message_id: int, archived: bool) -> None:
+    message = select(Message.id).where(Message.id == message_id, Message.deleted_at.is_(None))
+    changed = await db.scalar(
+        update(MessageRecipient)
+        .where(MessageRecipient.user_id == user_id, MessageRecipient.message_id.in_(message))
+        .values(archived=archived)
+        .returning(MessageRecipient.id)
+    )
+    if changed is None:
+        raise MessageError("сообщение не найдено", 404)
+    await db.commit()
+
+
+async def set_admin_archive(db: AsyncSession, message_id: int, archived: bool) -> None:
+    changed = await db.scalar(
+        update(Message).where(Message.id == message_id, Message.deleted_at.is_(None))
+        .values(archived=archived).returning(Message.id)
+    )
+    if changed is None:
+        raise MessageError("сообщение не найдено", 404)
+    await db.commit()
 
 
 async def _recipient(db: AsyncSession, user_id: int, message_id: int) -> MessageRecipient:

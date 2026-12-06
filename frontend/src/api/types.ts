@@ -200,6 +200,7 @@ export type FeedbackReply = {
 }
 
 export type MyFeedback = {
+  archived?: boolean
   id: number
   kind: FeedbackKind
   kind_title: string
@@ -276,6 +277,7 @@ export type StudentTokenResponse = TokenResponse & { profile: StudentProfile }
 export type Importance = 'low' | 'normal' | 'high'
 
 export type InboxMessage = {
+  archived?: boolean
   id: number
   title: string
   body: string
@@ -287,6 +289,8 @@ export type InboxMessage = {
   requires_ack: boolean
   /** Не прочитано, а у важных — не подтверждено. */
   is_unread: boolean
+  /** Куда ведёт сообщение: `feedback/mine` — ответ на обращение. */
+  link?: string | null
 }
 
 export type Inbox = {
@@ -313,6 +317,7 @@ export type MessageInput = {
 }
 
 export type AdminMessage = {
+  archived?: boolean
   id: number
   title: string
   body: string

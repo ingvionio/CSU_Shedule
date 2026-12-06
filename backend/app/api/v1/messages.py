@@ -11,6 +11,7 @@ from app.api.v1.me import current_student
 from app.core.db import get_db
 from app.core.security import require_admin
 from app.models import Message, MessageRecipient, User
+from app.schemas.archive import ArchiveIn
 from app.schemas.message import (
     AdminMessageDetailOut,
     AdminMessageOut,
@@ -45,6 +46,8 @@ def _inbox_out(recipient: MessageRecipient) -> InboxMessageOut:
         acknowledged_at=recipient.acknowledged_at,
         requires_ack=messages_service.requires_ack(message),
         is_unread=messages_service.is_unread(message, recipient),
+        archived=recipient.archived,
+        link=message.link,
     )
 
 
@@ -65,6 +68,7 @@ async def _admin_out(
         recipients_total=total,
         read_count=read,
         acknowledged_count=acknowledged,
+        archived=message.archived,
         push=push if push is not None else (await messages_service.push_stats(db, [message.id]))[message.id],
     )
 
@@ -92,6 +96,16 @@ async def open_message(message_id: int, user: User = Depends(current_student), d
 async def acknowledge(message_id: int, user: User = Depends(current_student), db: AsyncSession = Depends(get_db)) -> InboxMessageOut:
     try:
         return _inbox_out(await messages_service.acknowledge(db, user.id, message_id))
+    except messages_service.MessageError as error:
+        raise _raise(error) from error
+
+
+@router.put("/{message_id}/archive", status_code=204, summary="Изменить личный архив сообщений")
+async def archive_message(
+    message_id: int, data: ArchiveIn, user: User = Depends(current_student), db: AsyncSession = Depends(get_db),
+) -> None:
+    try:
+        await messages_service.set_recipient_archive(db, user.id, message_id, data.archived)
     except messages_service.MessageError as error:
         raise _raise(error) from error
 
@@ -175,6 +189,14 @@ async def remind(message_id: int, db: AsyncSession = Depends(get_db)) -> RemindO
         raise _raise(error) from error
 
     return RemindOut(reminded=reminded, devices=devices, push_configured=push_service.is_configured())
+
+
+@admin_router.put("/messages/{message_id}/archive", status_code=204, summary="Изменить архив рассылок")
+async def archive_admin_message(message_id: int, data: ArchiveIn, db: AsyncSession = Depends(get_db)) -> None:
+    try:
+        await messages_service.set_admin_archive(db, message_id, data.archived)
+    except messages_service.MessageError as error:
+        raise _raise(error) from error
 
 
 @admin_router.delete("/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Удалить сообщение")

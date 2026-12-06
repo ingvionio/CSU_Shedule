@@ -1,24 +1,31 @@
 import { ContextHelp } from '../../ContextHelp'
+import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../ArchiveControls'
 import { useEffect, useState } from 'react'
-import { BellOff, CheckCircle2, RefreshCw, UserRound, X } from 'lucide-react'
+import { BellOff, CheckCircle2, MessageSquareText, RefreshCw, UserRound, X } from 'lucide-react'
 
 import { usePush, type PushState } from '../../api/push'
 import { useInbox, useInboxMutations } from '../../api/queries'
 import { useStudentSession } from '../../api/student'
 import type { InboxMessage } from '../../types'
-import { IMPORTANCE_TITLES, messageDate } from './labels'
+import { IMPORTANCE_TITLES, messageDate, messageTitle } from './labels'
 
 type StudentMessagesProps = {
   /** Сообщение, которое нужно открыть сразу (нажали на push-уведомление). */
   requestedId: number | null
   /** Запрос из уведомления исполнен: иначе окно открывалось бы при каждом заходе во вкладку. */
   onRequestHandled: () => void
+  /** Переход к ответам на обращения из сообщения со ссылкой `feedback/mine`. */
+  onOpenFeedback: () => void
 }
 
-export function StudentMessages({ requestedId, onRequestHandled }: StudentMessagesProps) {
+export function StudentMessages({ requestedId, onRequestHandled, onOpenFeedback }: StudentMessagesProps) {
   const session = useStudentSession()
   const inbox = useInbox(session !== null)
   const [openId, setOpenId] = useState<number | null>(requestedId)
+  const [archived, setArchived] = useState(false)
+  const archive = useArchive('inbox')
+  const items = inbox.data?.messages.filter((item) => Boolean(item.archived) === archived)
+  const archivedUnread = inbox.data?.messages.filter((item) => item.archived && item.is_unread).length
   const opened = inbox.data?.messages.find((item) => item.id === openId) ?? null
 
   useEffect(() => {
@@ -32,10 +39,14 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
 
   return (
     <section className="feedback-screen">
-      <div className="profile-line">
-        <UserRound size={16} />
-        <span>{session.profile.full_name} · {session.profile.group_name ?? 'без группы'} · профиль №{session.profile.id}</span>
+      <div className="archive-heading">
+        <div className="profile-line">
+          <UserRound size={16} />
+          <span>{session.profile.full_name} · {session.profile.group_name ?? 'без группы'}</span>
+        </div>
+        <ArchiveToggle archived={archived} unread={archivedUnread} onToggle={() => setArchived(!archived)} />
       </div>
+      <ArchiveResult mutation={archive} />
 
       <ContextHelp ids={['ack', 'push', 'push-device']} label="О сообщениях и уведомлениях" />
       <PushToggle />
@@ -47,14 +58,14 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
         </div>
       )}
       {inbox.isLoading && !inbox.data && <div className="state-note">Загружаем сообщения…</div>}
-      {inbox.data && !inbox.data.messages.length && (
-        <div className="empty-day">Здесь появятся сообщения от методиста и деканата.</div>
+      {items?.length === 0 && (
+        <div className="empty-day">{archived ? 'Архив сообщений пуст.' : 'Здесь появятся сообщения от методиста и деканата, изменения расписания и ответы на ваши обращения.'}</div>
       )}
 
       <div className="feedback-list">
-        {inbox.data?.messages.map((item) => (
+        {items?.map((item) => (
+          <div className="archive-card-row" key={item.id}>
           <button
-            key={item.id}
             className={`feedback-card feedback-card-button ${item.is_unread ? 'unread' : ''}`}
             onClick={() => setOpenId(item.id)}
           >
@@ -62,13 +73,16 @@ export function StudentMessages({ requestedId, onRequestHandled }: StudentMessag
               <span>{messageDate(item.sent_at)}</span>
               <MessageBadge item={item} />
             </div>
-            <strong className="message-title">{item.title}</strong>
+            <strong className="message-title">{messageTitle(item)}</strong>
             <p className="feedback-text clamp">{item.body}</p>
           </button>
+          <ArchiveAction compact archived={archived} busy={archive.isPending}
+            onClick={() => archive.mutate({ id: item.id, archived: !archived })} />
+          </div>
         ))}
       </div>
 
-      {opened && <MessageDialog item={opened} onClose={() => setOpenId(null)} />}
+      {opened && <MessageDialog item={opened} onClose={() => setOpenId(null)} onOpenFeedback={onOpenFeedback} />}
     </section>
   )
 }
@@ -109,7 +123,7 @@ function MessageBadge({ item }: { item: InboxMessage }) {
   return null
 }
 
-function MessageDialog({ item, onClose }: { item: InboxMessage; onClose: () => void }) {
+function MessageDialog({ item, onClose, onOpenFeedback }: { item: InboxMessage; onClose: () => void; onOpenFeedback: () => void }) {
   const { open, acknowledge } = useInboxMutations()
   const [error, setError] = useState('')
 
@@ -132,7 +146,7 @@ function MessageDialog({ item, onClose }: { item: InboxMessage; onClose: () => v
       <div className="confirm-modal feedback-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
         <button className="modal-close" aria-label="Закрыть" onClick={onClose}><X size={17} /></button>
         <span className="eyebrow">{IMPORTANCE_TITLES[item.importance].toUpperCase()} · {messageDate(item.sent_at)}</span>
-        <h2>{item.title}</h2>
+        <h2>{messageTitle(item)}</h2>
         <p className="feedback-text">{item.body}</p>
 
         {item.requires_ack && (item.acknowledged_at
@@ -140,6 +154,11 @@ function MessageDialog({ item, onClose }: { item: InboxMessage; onClose: () => v
           : <button className="button button-primary full" disabled={acknowledge.isPending} onClick={confirm}>
             <CheckCircle2 size={16} />{acknowledge.isPending ? 'Отправляем…' : 'Ознакомлен'}
           </button>)}
+        {item.link === 'feedback/mine' && (
+          <button className="button button-secondary full" onClick={onOpenFeedback}>
+            <MessageSquareText size={16} />Открыть обращение
+          </button>
+        )}
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>
     </div>

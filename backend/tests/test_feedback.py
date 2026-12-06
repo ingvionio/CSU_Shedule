@@ -12,8 +12,11 @@ from sqlalchemy import delete, select, update
 
 from app.core.config import get_settings
 from app.core.db import SessionLocal
-from app.models import EmailOutbox, EmailStatus, FeedbackAttachment, FeedbackMessage, FeedbackRecipient, FeedbackReply, User
-from app.services import mailer
+from app.models import (
+    EmailOutbox, EmailStatus, FeedbackAttachment, FeedbackMessage, FeedbackRecipient, FeedbackReply, Message,
+    MessageRecipient, PushDelivery, User,
+)
+from app.services import mailer, messages, push
 from app.services.feedback import secret_hash
 from app.services.worker import process_email
 from tests.moodle_helpers import login_student
@@ -30,6 +33,10 @@ async def _clean_feedback(db_schema):
         await session.execute(delete(FeedbackAttachment))
         await session.execute(delete(FeedbackReply))
         await session.execute(delete(FeedbackMessage))
+        answers = select(Message.id).where(Message.link == "feedback/mine")
+        await session.execute(delete(PushDelivery).where(PushDelivery.message_id.in_(answers)))
+        await session.execute(delete(MessageRecipient).where(MessageRecipient.message_id.in_(answers)))
+        await session.execute(delete(Message).where(Message.link == "feedback/mine"))
         await session.execute(update(FeedbackRecipient).values(emails=[], is_active=True))
         await session.commit()
 
@@ -596,6 +603,8 @@ async def test_reply_with_scan_reaches_student_mail_and_app(client, admin_header
     order = {**CERTIFICATE, "delivery": "scan", "email": "student@mail.ru"}
     order_id = (await client.post("/api/v1/feedback", json=order, headers=send.headers)).json()["id"]
     path = f"/api/v1/admin/feedback/{order_id}/replies/files"
+    archive_path = f"/api/v1/feedback/mine/{order_id}/archive"
+    assert (await client.put(archive_path, json={"archived": True}, headers=send.headers)).status_code == 204
     pdf = b"%PDF-1.4 scan"
     files = [("files", ("..\\Справка Петров.pdf", pdf, "text/html")),
              ("files", ("фото.JPG", b"\xff\xd8jpeg", "image/jpeg"))]
@@ -622,6 +631,10 @@ async def test_reply_with_scan_reaches_student_mail_and_app(client, admin_header
     ]
 
     [mine] = (await client.get("/api/v1/feedback/mine", headers=send.headers)).json()
+    assert mine["archived"] is False
+    for archived in [True, False]:
+        assert (await client.put(archive_path, json={"archived": archived}, headers=send.headers)).status_code == 204
+        assert (await client.get("/api/v1/feedback/mine", headers=send.headers)).json() == [{**mine, "archived": archived}]
     attachment_id = mine["replies"][0]["attachments"][0]["id"]
     download = await client.get(f"/api/v1/feedback/attachments/{attachment_id}", headers=send.headers)
     assert download.status_code == 200 and download.content == pdf
@@ -681,3 +694,60 @@ async def test_mail_with_attachments_is_multipart(monkeypatch):
     assert part.get_content_type() == "application/pdf"
     assert part.get_content() == b"%PDF"
     assert message.get_body(("plain",)).get_content().strip() == "Текст"
+
+
+async def inbox(client, headers):
+    return (await client.get("/api/v1/me/messages", headers=headers)).json()
+
+
+async def test_reply_lands_in_student_inbox(client, admin_headers, send):
+    feedback_id = (await send(text="Когда пересдача?")).json()["id"]
+    before = (await inbox(client, send.headers))["unread_count"]
+    response = await client.post(f"/api/v1/admin/feedback/{feedback_id}/replies", json={"text": "  В пятницу в 10:00  "},
+                                 headers=admin_headers)
+    assert response.status_code == 201, response.text
+
+    box = await inbox(client, send.headers)
+    assert box["unread_count"] == before + 1
+    item = box["messages"][0]
+    assert item["title"] == f"Ответ на обращение №{feedback_id}"
+    assert item["body"] == "Методист: В пятницу в 10:00"
+    assert item["link"] == "feedback/mine" and item["is_unread"] and item["importance"] == "normal"
+    # В списке админки автоматические сообщения скрыты, как и об изменениях расписания.
+    listed = (await client.get("/api/v1/admin/messages", headers=admin_headers)).json()
+    assert all(row["id"] != item["id"] for row in listed)
+
+
+async def test_certificate_files_reply_in_inbox(client, admin_headers, send):
+    order_id = (await client.post("/api/v1/feedback", json=CERTIFICATE, headers=send.headers)).json()["id"]
+    files = [("files", ("Справка.pdf", b"%PDF-1.4", "application/pdf"))]
+    response = await client.post(f"/api/v1/admin/feedback/{order_id}/replies/files", data={"text": ""}, files=files,
+                                 headers=admin_headers)
+    assert response.status_code == 201, response.text
+    item = (await inbox(client, send.headers))["messages"][0]
+    assert item["title"] == f"Ответ на заявку на справку №{order_id}"
+    assert item["body"] == "Методист прислал файл.\n\nВо вложении: Справка.pdf"
+
+
+async def test_reply_inbox_message_goes_to_push(client, admin_headers, send, monkeypatch):
+    feedback_id = (await send(kind="deanery", text="Вопрос")).json()["id"]
+    enqueue = AsyncMock(return_value=1)
+    monkeypatch.setattr(push, "is_configured", lambda: True)
+    monkeypatch.setattr(messages.push, "enqueue", enqueue)
+    await client.post(f"/api/v1/admin/feedback/{feedback_id}/replies", json={"text": "Ответ"}, headers=admin_headers)
+    async with SessionLocal() as session:
+        author_id = await session.scalar(select(FeedbackMessage.author_id).where(FeedbackMessage.id == feedback_id))
+    [call] = enqueue.await_args_list
+    assert call.args[2] == [author_id] and call.args[3] == "message"
+    assert (await inbox(client, send.headers))["messages"][0]["body"] == "Деканат: Ответ"
+
+
+async def test_reply_without_author_has_no_inbox_message(client, admin_headers, send):
+    feedback_id = (await send(text="Вопрос")).json()["id"]
+    async with SessionLocal() as session:
+        await session.execute(update(FeedbackMessage).where(FeedbackMessage.id == feedback_id).values(author_id=None))
+        await session.commit()
+    before = (await inbox(client, send.headers))["messages"]
+    assert (await client.post(f"/api/v1/admin/feedback/{feedback_id}/replies", json={"text": "Ответ"},
+                              headers=admin_headers)).status_code == 201
+    assert (await inbox(client, send.headers))["messages"] == before

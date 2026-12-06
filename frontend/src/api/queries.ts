@@ -198,18 +198,18 @@ export function useSendFeedback() {
   })
 }
 
-export function useFeedbackFolders(token: string) {
+export function useFeedbackFolders(token: string, archived = false) {
   return useQuery({
-    queryKey: ['admin-feedback-folders'],
-    queryFn: () => api.feedbackFolders(token),
+    queryKey: ['admin-feedback-folders', token, archived],
+    queryFn: () => api.feedbackFolders(token, archived),
     refetchInterval: 60 * 1000,
   })
 }
 
-export function useAdminFeedback(token: string, kind: string, status: string, limit: number, beforeId?: number) {
+export function useAdminFeedback(token: string, kind: string, status: string, limit: number, beforeId?: number, archived = false) {
   return useQuery({
-    queryKey: ['admin-feedback', token, kind, status, limit, beforeId],
-    queryFn: () => api.adminFeedback(token, kind, status, limit, beforeId),
+    queryKey: ['admin-feedback', token, kind, status, limit, beforeId, archived],
+    queryFn: () => api.adminFeedback(token, kind, status, limit, beforeId, archived),
   })
 }
 

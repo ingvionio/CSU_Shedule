@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -25,9 +25,12 @@ class Message(Base):
     target: Mapped[dict] = mapped_column(JSON)
     # Логин админа: админ живёт в настройках, а не в таблице users.
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Раздел приложения, куда ведёт сообщение (например, `feedback/mine`); у сообщений админа нет.
+    link: Mapped[str | None] = mapped_column(String(200), nullable=True)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
     last_reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived: Mapped[bool] = mapped_column(server_default=false())
 
     __table_args__ = (
         CheckConstraint("importance IN ('low','normal','high')", name="ck_messages_importance"),
@@ -52,6 +55,7 @@ class MessageRecipient(Base):
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived: Mapped[bool] = mapped_column(server_default=false())
 
     message: Mapped[Message] = relationship(lazy="joined")
     user: Mapped[User] = relationship(lazy="joined")

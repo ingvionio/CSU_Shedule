@@ -31,6 +31,8 @@ from app.models import (
     User,
 )
 from app.schemas.feedback import CertificateRequestIn, FeedbackIn, FeedbackSubmission, FeedbackUpdateIn, RecipientUpdateIn
+from app.schemas.message import MessageIn, TargetIn
+from app.services import messages as messages_service
 
 KIND_TITLES: dict[str, str] = {
     FeedbackKind.DEV.value: "Разработчики",
@@ -220,6 +222,36 @@ def _enqueue_to_recipient(db: AsyncSession, message: FeedbackMessage) -> list[Em
     return items
 
 
+# Кто ответил — для сообщения во входящих («Не распределено» студенту не показываем).
+ANSWER_AUTHORS: dict[str, str] = {
+    FeedbackKind.DEV.value: "Разработчики",
+    FeedbackKind.METHODIST.value: "Методист",
+    FeedbackKind.DEANERY.value: "Деканат",
+}
+INBOX_LINK = "feedback/mine"
+
+
+async def _notify_author(db: AsyncSession, message: FeedbackMessage, reply: FeedbackReply) -> None:
+    """Кладёт ответ во входящие автора (колокольчик); push уйдёт, если уведомления включены."""
+    if message.author_id is None:
+        return
+    is_certificate = message.kind == FeedbackKind.CERTIFICATE.value
+    what = "заявку на справку" if is_certificate else "обращение"
+    who = ANSWER_AUTHORS.get(recipient_kind(message.kind), "Сотрудник института")
+    parts = [f"{who}: {reply.text}" if reply.text else f"{who} прислал файл."]
+    if reply.attachments:
+        parts.append("Во вложении: " + ", ".join(item.filename for item in reply.attachments))
+    body = "\n\n".join(parts)
+    if len(body) > 8000:
+        body = body[:7999] + "…"
+    await messages_service.create_message(
+        db,
+        MessageIn(title=f"Ответ на {what} №{message.id}", body=body,
+                  target=TargetIn(type="students", user_ids=[message.author_id])),
+        "system", commit=False, link=INBOX_LINK,
+    )
+
+
 def _enqueue_answer(db: AsyncSession, message: FeedbackMessage, reply: FeedbackReply) -> list[EmailOutbox]:
     if not is_email(message.contact):
         return []
@@ -353,31 +385,47 @@ async def list_for_student(db: AsyncSession, author_id: int) -> list[FeedbackMes
     )
 
 
-async def admin_list(db: AsyncSession, kind: str | None, status: str | None, limit: int, before_id: int | None) -> list[FeedbackMessage]:
+async def admin_list(
+    db: AsyncSession, kind: str | None, status: str | None, limit: int,
+    before_id: int | None, archived: bool | None = None,
+) -> list[FeedbackMessage]:
     query = select(FeedbackMessage).order_by(FeedbackMessage.created_at.desc(), FeedbackMessage.id.desc()).limit(limit)
     if kind:
         query = query.where(FeedbackMessage.kind == kind)
     if status:
         query = query.where(FeedbackMessage.status == status)
+    if archived is not None:
+        query = query.where(FeedbackMessage.admin_archived.is_(archived))
     if before_id is not None:
         cursor = select(FeedbackMessage.created_at, FeedbackMessage.id).where(FeedbackMessage.id == before_id)
         query = query.where(tuple_(FeedbackMessage.created_at, FeedbackMessage.id) < cursor.scalar_subquery())
     return list((await db.scalars(query)).all())
 
 
-async def folder_summary(db: AsyncSession) -> dict[str, dict[str, int]]:
+async def folder_summary(db: AsyncSession, archived: bool | None = None) -> dict[str, dict[str, int]]:
     """Число обращений по папкам: всего и новых."""
-    rows = (await db.execute(
-        select(FeedbackMessage.kind, FeedbackMessage.status, func.count(FeedbackMessage.id)).group_by(
-            FeedbackMessage.kind, FeedbackMessage.status
-        )
-    )).all()
+    query = select(FeedbackMessage.kind, FeedbackMessage.status, func.count(FeedbackMessage.id))
+    if archived is not None:
+        query = query.where(FeedbackMessage.admin_archived.is_(archived))
+    rows = (await db.execute(query.group_by(FeedbackMessage.kind, FeedbackMessage.status))).all()
     summary = {kind: {"total": 0, "new": 0} for kind in KIND_TITLES}
     for kind, status, count in rows:
         summary[kind]["total"] += count
         if status == FeedbackStatus.NEW.value:
             summary[kind]["new"] += count
     return summary
+
+
+async def set_archive(db: AsyncSession, message_id: int, archived: bool, *, author_id: int | None = None) -> None:
+    query = update(FeedbackMessage).where(FeedbackMessage.id == message_id).values(updated_at=FeedbackMessage.updated_at)
+    if author_id is None:
+        query = query.values(admin_archived=archived)
+    else:
+        query = query.where(FeedbackMessage.author_id == author_id).values(student_archived=archived)
+    changed = await db.scalar(query.returning(FeedbackMessage.id))
+    if changed is None:
+        raise FeedbackError("обращение не найдено", 404)
+    await db.commit()
 
 
 async def _get(db: AsyncSession, message_id: int) -> FeedbackMessage:
@@ -447,6 +495,8 @@ async def add_reply(
     text = text.strip()
     if not text and not attachments:
         raise FeedbackError("Введите текст ответа или приложите файл", 422)
+    # Обновление в той же транзакции, что и ответ, сериализуется с архивацией.
+    await db.execute(update(FeedbackMessage).where(FeedbackMessage.id == message_id).values(student_archived=False))
     message = await _get(db, message_id)
     reply = FeedbackReply(author_kind="staff", author_name=admin, text=text, attachments=attachments)
     message.replies.append(reply)
@@ -454,6 +504,7 @@ async def add_reply(
     await db.flush()
 
     outbox = _enqueue_answer(db, message, reply)
+    await _notify_author(db, message, reply)
     await db.commit()
     # Перечитываем переписку целиком: у ответов после commit нужны и файлы.
     message = await db.scalar(

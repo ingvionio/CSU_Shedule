@@ -151,6 +151,10 @@ class Handler(SimpleHTTPRequestHandler):
             return super().do_GET()
         if path == '/product/summary':
             return self.respond(product_summary(url.query))
+        filters = parse_qs(url.query)
+        archived = filters.get('archived', ['false'])[0] == 'true'
+        inbox = [{**item, 'archived': bool(item.get('admin_archived'))}
+                 for item in [*FEEDBACK, QUESTION] if bool(item.get('admin_archived')) == archived]
         payloads = {
             '/groups': [GROUP], '/time-slots': SLOTS,
             '/weeks/current': {**WEEK, 'group_ids': [1], 'semester': {'id': 1, 'title': 'Тестовый семестр', 'total_weeks': 18}},
@@ -169,10 +173,13 @@ class Handler(SimpleHTTPRequestHandler):
                 'group_name': GROUP['name'], 'read_at': STAMP, 'acknowledged_at': None, 'reminded_at': None}]},
             '/admin/feedback': [{**item, 'recipient_title': 'Деканат', 'group_id': 1, 'group_name': GROUP['name'],
                                  'author_name': PROFILE['full_name'], 'contact': None, 'contact_is_email': False,
-                                 'admin_note': None} for item in [*FEEDBACK, QUESTION]
-                                if item['kind'] == parse_qs(url.query).get('kind', [''])[0]],
-            '/admin/feedback/folders': [{'kind': 'certificate', 'title': 'Справки', 'total': len(FEEDBACK), 'new': len(FEEDBACK) - 1},
-                                        {'kind': 'unknown', 'title': 'Не распределено', 'total': 1, 'new': 1}],
+                                 'admin_note': None} for item in inbox
+                                if item['kind'] == filters.get('kind', [''])[0]],
+            '/admin/feedback/folders': [
+                {'kind': kind, 'title': title, 'total': len(items), 'new': sum(item['status'] == 'new' for item in items)}
+                for kind, title in [('certificate', 'Справки'), ('unknown', 'Не распределено')]
+                for items in [[item for item in inbox if item['kind'] == kind]]
+            ],
             '/admin/feedback/recipients': [{'id': 1, 'kind': 'methodist', 'title': 'Методист',
                                             'emails': ['fixture@example.invalid'], 'is_active': True}],
             '/admin/groups/1/editors': [], '/admin/users': [],
@@ -185,6 +192,24 @@ class Handler(SimpleHTTPRequestHandler):
             MESSAGE['read_at'] = '2026-11-09T10:00:00Z'
             return self.respond(MESSAGE)
         self.respond(payloads.get(path, {'detail': 'Unknown fixture endpoint'}), 200 if path in payloads else 404)
+
+    def do_PUT(self):
+        path = urlsplit(self.path).path.removeprefix('/api/v1')
+        body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        routes = {
+            '/me/messages/12/archive': (MESSAGE, 'archived'),
+            '/admin/messages/12/archive': (ADMIN_MESSAGE, 'archived'),
+        }
+        for item in FEEDBACK:
+            routes[f"/feedback/mine/{item['id']}/archive"] = (item, 'archived')
+        for item in [*FEEDBACK, QUESTION]:
+            routes[f"/admin/feedback/{item['id']}/archive"] = (item, 'admin_archived')
+        if path not in routes:
+            return self.respond({'detail': 'Unknown fixture endpoint'}, 404)
+        item, flag = routes[path]
+        item[flag] = body['archived']
+        self.send_response(204)
+        self.end_headers()
 
     def do_PATCH(self):
         if self.path == '/api/v1/admin/exams/1':
@@ -207,6 +232,9 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond({'status': 'ok'})
         if path == '/__fixture/reset':
             MESSAGE.update(INITIAL_MESSAGE)
+            for item in [MESSAGE, ADMIN_MESSAGE, FEEDBACK[0], QUESTION]:
+                item.pop('archived', None)
+                item.pop('admin_archived', None)
             EXAMS[0] = dict(INITIAL_EXAM)
             del FEEDBACK[1:]
             return self.respond({'status': 'ok'})

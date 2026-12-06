@@ -172,7 +172,8 @@ async def _refresh_one(user_id: int, now: datetime) -> None:
         ).values(**values).execution_options(synchronize_session=False))
         if updated.rowcount and extract_group_from_profile_html(profile_html):
             user = await db.get(User, user_id)
-            group = await detect_student_group(db, [], profile_html, create_missing=False)
+            # Группу, закреплённую вручную, профиль Moodle не перезаписывает — как и при входе.
+            group = None if user.group_locked else await detect_student_group(db, [], profile_html, create_missing=False)
             if group is not None and user.group_id != group.id:
                 user.group_id = group.id
                 await db.flush()

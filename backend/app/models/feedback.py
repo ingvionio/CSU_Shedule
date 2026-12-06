@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, SmallInteger, String, Text, func
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, SmallInteger, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -58,6 +58,8 @@ class FeedbackMessage(Base, TimestampMixin):
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     status: Mapped[str] = mapped_column(String(16), default=FeedbackStatus.NEW.value)
+    student_archived: Mapped[bool] = mapped_column(server_default=false())
+    admin_archived: Mapped[bool] = mapped_column(server_default=false())
     # Заметка для своих, студент её не видит.
     admin_note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 

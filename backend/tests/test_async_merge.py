@@ -140,7 +140,7 @@ def test_migration_chain_runs_through_async_environment(tmp_path, monkeypatch):
     config = Config("alembic.ini")
     scripts = ScriptDirectory.from_config(config)
     chain = [revision.revision for revision in scripts.walk_revisions()]
-    expected = ["fd72e3b8f041", "fc61d2a7e930", "fb43e912ac62", "fa39c812bf51", "f9a9b1c2d350", "f8a9b1c2d349", "f7a9b1c2d348", "f6e8a0b2c357",
+    expected = ["fd72e3b8f041", "fe31b8d4c702", "fd20a7c41b93", "fd73a9c1e204", "fc61d2a7e930", "fb43e912ac62", "fa39c812bf51", "f9a9b1c2d350", "f8a9b1c2d349", "f7a9b1c2d348", "f6e8a0b2c357",
                 "f5d7e9a1b246", "f4c6d8e0a135", "f3b5c7d9e024", "f3b5c7d9e124", "a7d9e2c4b816", "f2a4b6c8d013"]
     assert scripts.get_heads() == [expected[0]]
     assert chain[:len(expected)] == expected
@@ -177,6 +177,9 @@ def test_migration_chain_runs_through_async_environment(tmp_path, monkeypatch):
             assert connection.scalar(text("SELECT version_num FROM alembic_version")) == expected[0]
             assert connection.scalar(text("SELECT kind FROM feedback_messages WHERE id = 1")) == "methodist"
             assert connection.scalar(text("SELECT message_id FROM feedback_replies")) == 1
+            assert connection.execute(text("""
+                SELECT student_archived, admin_archived FROM feedback_messages ORDER BY id
+            """)).all() == [(False, False), (False, False)]
             assert connection.execute(text("""
                 SELECT text, certificate_purpose, certificate_copies FROM feedback_messages WHERE id = 2
             """)).one() == ("Прежний заказ", None, None)

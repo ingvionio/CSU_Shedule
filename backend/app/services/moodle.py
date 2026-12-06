@@ -754,9 +754,12 @@ async def save_or_update_student(
         db.add(user)
         group_changed = True
     else:
-        group_changed = user.group_id != moodle_data.group.id
+        # Группу, закреплённую вручную, Moodle не перезаписывает.
+        keep_group = user.group_locked and user.group_id is not None
+        group_changed = not keep_group and user.group_id != moodle_data.group.id
         user.full_name = moodle_data.full_name
-        user.group_id = moodle_data.group.id
+        if not keep_group:
+            user.group_id = moodle_data.group.id
         user.moodle_id = moodle_data.moodle_id
         user.moodle_username = moodle_data.moodle_username
         user.moodle_auth_error = False

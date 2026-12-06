@@ -1,7 +1,7 @@
 """Официальные имена магистров и слияние записей одной группы.
 
 Revision ID: fd72e3b8f041
-Revises: fc61d2a7e930
+Revises: fe31b8d4c702
 """
 
 import re
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "fd72e3b8f041"
-down_revision = "fc61d2a7e930"
+down_revision = "fe31b8d4c702"
 branch_labels = None
 depends_on = None
 

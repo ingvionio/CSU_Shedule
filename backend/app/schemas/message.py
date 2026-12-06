@@ -37,6 +37,7 @@ class MessageIn(BaseModel):
 
 
 class InboxMessageOut(BaseModel):
+    archived: bool = False
     id: int
     title: str
     body: str
@@ -47,6 +48,8 @@ class InboxMessageOut(BaseModel):
     requires_ack: bool
     # Непрочитано, а для важных — не подтверждено.
     is_unread: bool
+    # Куда перейти из сообщения: `feedback/mine` — к ответам на обращения.
+    link: str | None = None
 
 
 class InboxOut(BaseModel):
@@ -63,6 +66,7 @@ class PushStatsOut(BaseModel):
 
 
 class AdminMessageOut(BaseModel):
+    archived: bool = False
     id: int
     title: str
     body: str

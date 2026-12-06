@@ -7,6 +7,8 @@
     python -m app.cli send-emails                  # дослать неотправленные письма
     python -m app.cli send-emails --test <email>   # проверить настройки почты
     python -m app.cli generate-vapid               # ключи для push-уведомлений
+    python -m app.cli set-group 96 --group "ПрИ 203"  # закрепить группу (Moodle не перезапишет)
+    python -m app.cli set-group 96 --unlock        # снять закрепление
 """
 
 from __future__ import annotations
@@ -151,6 +153,19 @@ async def feedback_authors(apply: bool) -> None:
     print(f"{action}: {len(filled)}")
 
 
+async def set_group(user_id: int, group_name: str | None) -> None:
+    from app.services.students import StudentError, set_manual_group
+
+    async with SessionLocal() as session:
+        try:
+            user = await set_manual_group(session, user_id, group_name)
+        except StudentError as exc:
+            sys.exit(f"Ошибка: {exc}")
+        await session.refresh(user, ["group"])
+        state = "закреплена вручную" if user.group_locked else "снова из Moodle при следующем входе"
+        print(f"{user.full_name} (id {user.id}): группа {user.group.name if user.group else '—'}, {state}")
+
+
 async def send_emails(test_to: str | None) -> None:
     from app.models import EmailOutbox, EmailStatus
     from app.services.mailer import deliver, deliver_pending
@@ -222,6 +237,12 @@ def parse_args() -> argparse.Namespace:
     authors = sub.add_parser("feedback-authors", help="подписать старые обращения ФИО по устройству студента")
     authors.add_argument("--apply", action="store_true", help="записать; без флага — только показать")
 
+    group = sub.add_parser("set-group", help="закрепить группу студента вручную (вход через Moodle её не меняет)")
+    group.add_argument("user_id", type=int, help="id студента (users.id)")
+    target = group.add_mutually_exclusive_group(required=True)
+    target.add_argument("--group", help="точное название группы, например «ПрИ 203»")
+    target.add_argument("--unlock", action="store_true", help="снять закрепление: при входе группа снова из Moodle")
+
     sub.add_parser("worker", help="отправлять push и письма из очереди")
     revoke = sub.add_parser("revoke-admin-sessions", help="отозвать все ранее выданные административные JWT")
     revoke.add_argument("--apply", action="store_true", required=True, help="подтвердить отзыв")
@@ -258,6 +279,8 @@ async def run_command(args: argparse.Namespace) -> None:
             await run()
         elif args.command == "feedback-authors":
             await feedback_authors(args.apply)
+        elif args.command == "set-group":
+            await set_group(args.user_id, None if args.unlock else args.group)
         elif args.command == "revoke-admin-sessions":
             from app.core.security import revoke_admin_sessions
 

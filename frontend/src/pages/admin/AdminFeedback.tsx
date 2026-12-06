@@ -1,4 +1,5 @@
 import { ContextHelp } from '../../ContextHelp'
+import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../ArchiveControls'
 import { adminHelpItems } from './helpContent'
 import { useEffect, useRef, useState } from 'react'
 import { Paperclip, RefreshCw, Send, X } from 'lucide-react'
@@ -38,9 +39,11 @@ export function AdminFeedback({ token, onUnauthorized, certificates = false }: A
   const [status, setStatus] = useState<FeedbackStatus | ''>('')
   const [openId, setOpenId] = useState<number | null>(null)
   const [pageCursors, setPageCursors] = useState<number[]>([])
+  const [archived, setArchived] = useState(false)
+  const archive = useArchive('adminFeedback', { token, onUnauthorized })
 
-  const folders = useFeedbackFolders(token)
-  const list = useAdminFeedback(token, kind, status, PAGE_SIZE + 1, pageCursors[pageCursors.length - 1])
+  const folders = useFeedbackFolders(token, archived)
+  const list = useAdminFeedback(token, kind, status, PAGE_SIZE + 1, pageCursors[pageCursors.length - 1], archived)
   const items = list.data?.slice(0, PAGE_SIZE)
   const nextCursor = list.data && list.data.length > PAGE_SIZE ? items?.[PAGE_SIZE - 1]?.id : undefined
   const opened = items?.find((item) => item.id === openId) ?? null
@@ -53,9 +56,11 @@ export function AdminFeedback({ token, onUnauthorized, certificates = false }: A
 
   return (
     <section className="admin-schedule">
-      <div className="admin-schedule-heading">
-        <h1>{certificates ? 'Заказы справок' : 'Обращения студентов'}</h1>
+      <div className="admin-schedule-heading admin-heading-actions">
+        <h1>{archived ? (certificates ? 'Архив заказов справок' : 'Архив обращений') : (certificates ? 'Заказы справок' : 'Обращения студентов')}</h1>
+        <ArchiveToggle archived={archived} onToggle={() => { setArchived(!archived); setOpenId(null); setPageCursors([]) }} />
       </div>
+      <ArchiveResult mutation={archive} />
 
       <ContextHelp ids={certificates ? ['feedback-certificates'] : ['feedback-reply', 'feedback-organize']}
         items={adminHelpItems} label={certificates ? 'Как обработать заказ' : 'Как работать с обращениями'} />
@@ -101,9 +106,10 @@ export function AdminFeedback({ token, onUnauthorized, certificates = false }: A
 
       <div className="feedback-list">
         {items?.map((item) => (
-          <button key={item.id} className={`feedback-card feedback-card-button ${item.status === 'new' ? 'unread' : ''}`} onClick={() => setOpenId(item.id)}>
+          <div className="archive-card-row" key={item.id}>
+          <button className={`feedback-card feedback-card-button ${item.status === 'new' ? 'unread' : ''}`} onClick={() => setOpenId(item.id)}>
             <div className="feedback-card-head">
-              <span>№{item.id} · {item.group_name ?? 'без группы'} · {feedbackDate(item.created_at)}</span>
+              <span>{item.group_name ?? 'без группы'} · {feedbackDate(item.created_at)}</span>
               <span className={`badge feedback-status-${item.status}`}>{STATUS_TITLES[item.status]}</span>
             </div>
             {(item.purpose || item.text || item.kind === 'certificate') && (
@@ -115,6 +121,9 @@ export function AdminFeedback({ token, onUnauthorized, certificates = false }: A
               </small>
             )}
           </button>
+          <ArchiveAction compact archived={archived} busy={archive.isPending}
+            onClick={() => archive.mutate({ id: item.id, archived: !archived })} />
+          </div>
         ))}
       </div>
 
@@ -199,7 +208,7 @@ function FeedbackDialog({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="confirm-modal feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="feedback-dialog-title" onClick={(event) => event.stopPropagation()}>
         <button className="modal-close" aria-label="Закрыть" onClick={onClose}><X size={17} /></button>
-        <span className="eyebrow" id="feedback-dialog-title">{isCertificate ? 'ЗАКАЗ СПРАВКИ' : 'ОБРАЩЕНИЕ'} №{item.id}</span>
+        <span className="eyebrow" id="feedback-dialog-title">{isCertificate ? 'ЗАКАЗ СПРАВКИ' : 'ОБРАЩЕНИЕ'}</span>
 
         <dl className="feedback-meta">
           <dt>Группа</dt><dd>{item.group_name ?? '—'}</dd>

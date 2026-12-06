@@ -44,7 +44,8 @@ function harness() {
     }
     if (name === '../../api/client') return { ApiError: class extends Error {} }
     if (name === '../../ContextHelp' || name === './helpContent') return {}
-    if (name === '../messages/labels') return { IMPORTANCE_HINTS: {}, IMPORTANCE_TITLES: {},
+    if (name === '../../ArchiveControls') return { ArchiveAction: () => null, ArchiveResult: () => null, ArchiveToggle: () => null, useArchive: () => ({}) }
+    if (name === '../messages/labels') return { IMPORTANCE_HINTS: {}, messageTitle: item => item.title, IMPORTANCE_TITLES: {},
       TARGET_TITLES: { course: 'По курсу', direction: 'Поток', students: 'Студенты' } }
     return require(name)
   } })

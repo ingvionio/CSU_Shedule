@@ -70,6 +70,8 @@ export function App() {
   const studentSession = useStudentSession()
   const [pushLaunch] = useState(() => new URLSearchParams(window.location.search).has('message'))
   const [requestedMessage, setRequestedMessage] = useState(() => messageFromUrl(window.location.href))
+  // Из сообщения об ответе на обращение открываем сразу «Мои обращения».
+  const [feedbackStartTab, setFeedbackStartTab] = useState<'write' | 'mine'>('write')
   const clearRequestedMessage = useCallback(() => setRequestedMessage(null), [])
   const [view, setView, backToSchedule] = useNavigation(studentSession !== null)
   const adminView = view === 'admin' || isAdminSection(view)
@@ -434,7 +436,8 @@ export function App() {
     }
   }
 
-  const nav = (next: View) => {
+  const nav = (next: View, feedbackTab: 'write' | 'mine' = 'write') => {
+    setFeedbackStartTab(feedbackTab)
     if (next === 'map') mapReturnView.current = view === 'map' ? 'day' : view
     setView(next)
     setMenuOpen(false)
@@ -634,11 +637,13 @@ export function App() {
                   onMarkSeen={markFeedbackSeen}
                   onOrderCertificate={() => nav('feedback/certificate')}
                   onOpenFeedback={() => nav('feedback')}
+                  initialTab={feedbackStartTab}
                 />
               )}
 
               {view === 'messages' && (
-                <StudentMessages requestedId={requestedMessage} onRequestHandled={clearRequestedMessage} />
+                <StudentMessages requestedId={requestedMessage} onRequestHandled={clearRequestedMessage}
+                  onOpenFeedback={() => nav('feedback', 'mine')} />
               )}
 
               {view === 'session' && <SessionSchedule groupName={studentSession?.profile.group_name ?? undefined} />}
