@@ -266,20 +266,23 @@ test('feedback read state is saved for the student and renewed by a new status o
   assert.equal(useFeedbackUpdates(1, [{ ...answered, replies: [...answered.replies, { id: 4, author_kind: 'staff' }] }]).updates.get(12), 'Новый ответ')
 })
 
-test('the landing and download page link to the public APK, with one automatic attempt', () => {
+test('both landing actions and the download page link to the public APK, with one automatic attempt', () => {
   const effects = []
   const { AndroidDownload } = load('../src/pages/AndroidDownload.tsx', {
     useEffect: effect => effects.push(effect),
     useRef: current => ({ current }),
   })
-  const { Landing } = load('../src/pages/Landing.tsx')
-  const findDownload = tree => nodes(tree).find(node => node.type === 'a' && node.props.download)
+  const { Landing } = load('../src/pages/Landing.tsx', { useEffect() {}, useRef: current => ({ current }) })
+  const downloadLinks = tree => nodes(tree).filter(node => node.type === 'a' && node.props.download)
   const landing = Landing({ authenticated: false, onStart() {}, onHelp() {}, onAdmin() {} })
-  const landingLink = findDownload(landing)
-  const pageLink = findDownload(AndroidDownload())
+  const [installLink, updateLink] = downloadLinks(landing)
+  const [pageLink] = downloadLinks(AndroidDownload())
 
-  assert.equal(landingLink.props.href, '/downloads/raspisanie-iit.apk')
-  assert.equal(pageLink.props.href, landingLink.props.href)
+  assert.match(installLink.props.children[0], /Скачать для Android/)
+  assert.match(updateLink.props.children[0], /Обновить для Android/)
+  assert.equal(pageLink.props.href, '/downloads/raspisanie-iit.apk')
+  assert.equal(installLink.props.href, pageLink.props.href)
+  assert.equal(updateLink.props.href, pageLink.props.href)
 
   let attempts = 0
   pageLink.ref.current = { click: () => { attempts += 1 } }

@@ -1,7 +1,10 @@
-export const helpCategories = ['Вход и профиль', 'Расписание', 'Задания и заметки', 'Сообщения', 'Карта', 'Обращения и справки', 'Уведомления'] as const
+import { ANDROID_UPDATE_ID } from '../navigation'
+
+export const helpCategories = ['Вход и профиль', 'Расписание', 'Задания и заметки', 'Сообщения', 'Карта', 'Обращения и справки', 'Уведомления', 'Приложение Android'] as const
 export type HelpCategory = typeof helpCategories[number]
-export const helpItems: { id: string; category: HelpCategory; question: string; answer: string }[] = [
+export const helpItems: { id: string; category: HelpCategory; question: string; answer: string; link?: { href: string; label: string } }[] = [
   { id: 'deadlines', category: 'Расписание', question: 'Откуда дедлайны?', answer: 'Дедлайны приходят из Moodle: показываем только то, что ещё не сдано. Они обновляются при открытии расписания. Если вы сдали задание в Moodle, после обновления оно исчезнет из списка.' },
+  { id: 'android-update', category: 'Приложение Android', question: 'Как обновить приложение на Android?', answer: 'На главной странице нажмите «Обновить для Android», откройте скачанный APK и выберите «Обновить» в системном окне.', link: { href: `/#${ANDROID_UPDATE_ID}`, label: 'Инструкция по обновлению' } },
   { id: 'login', category: 'Вход и профиль', question: 'Как войти через Moodle?', answer: 'Нажмите «Войти через Moodle» и укажите логин и пароль от eu.iit.csu.ru. После успешного входа откроется приложение. Повторно входить при каждом запуске с сохранённой сессией не нужно.' },
   { id: 'login-error', category: 'Вход и профиль', question: 'Что делать, если не получается войти?', answer: 'Проверьте интернет и данные для входа. Попробуйте войти непосредственно на eu.iit.csu.ru. Если там тоже не получается, воспользуйтесь восстановлением пароля Moodle.' },
   { id: 'group', category: 'Вход и профиль', question: 'Почему группа определяется автоматически? Как исправить ошибку?', answer: 'Группа определяется по вашим учебным курсам в Moodle. Она связывает ваше расписание, задания и сообщения. Выбирать другую группу вручную нельзя. Проверьте группу в разделе «Профиль». Если она неверная или не определилась, напишите методисту, указав ожидаемую группу.' },

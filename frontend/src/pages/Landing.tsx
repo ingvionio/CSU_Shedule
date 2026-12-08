@@ -1,4 +1,6 @@
 import { ArrowRight, BellRing, CalendarDays, Check, ClipboardList, Download, MapPin, MessageCircleQuestion, MessagesSquare, NotebookPen } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { ANDROID_UPDATE_ID } from '../navigation'
 import { ANDROID_APK_URL } from './AndroidDownload'
 
 const features = [
@@ -14,6 +16,20 @@ const features = [
 export function Landing({ authenticated, onStart, onHelp, onAdmin }: {
   authenticated: boolean; onStart: () => void; onHelp: () => void; onAdmin: () => void
 }) {
+  const updateGuide = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    function openUpdateGuide() {
+      const guide = updateGuide.current
+      if (window.location.hash !== `#${ANDROID_UPDATE_ID}` || !guide) return
+      guide.open = true
+      guide.querySelector('summary')?.focus({ preventScroll: true })
+      document.getElementById(ANDROID_UPDATE_ID)?.scrollIntoView()
+    }
+    openUpdateGuide()
+    window.addEventListener('hashchange', openUpdateGuide)
+    return () => window.removeEventListener('hashchange', openUpdateGuide)
+  }, [])
+
   return <div className="landing">
     <section className="landing-hero" aria-labelledby="landing-title">
       <div className="landing-copy">
@@ -27,6 +43,24 @@ export function Landing({ authenticated, onStart, onHelp, onAdmin }: {
           </a>
         </div>
         <span className="landing-caption"><Check size={14} /> Группа определится автоматически через Moodle</span>
+        <section className="landing-update" id={ANDROID_UPDATE_ID} aria-labelledby="android-update-title">
+          <h2 id="android-update-title">Уже установлено приложение?</h2>
+          <p>Обновитесь до последней версии, чтобы получить новые функции и исправления.</p>
+          <a className="button button-primary landing-cta" href={ANDROID_APK_URL} download>
+            Обновить для Android <Download size={18} aria-hidden="true" />
+          </a>
+          <details ref={updateGuide}>
+            <summary>Как обновить приложение</summary>
+            <ol>
+              <li>Скачайте последнюю версию приложения.</li>
+              <li>Откройте скачанный APK-файл из уведомления или папки «Загрузки».</li>
+              <li>В появившемся системном окне нажмите «Обновить».</li>
+              <li>После завершения установки откройте приложение.</li>
+            </ol>
+            <p>Если Android не предлагает обновление, оставьте установленную версию и обратитесь за помощью.</p>
+            <p>Если Android просит разрешить установку, нажмите «Настройки» в системном окне и включите «Разрешить установку из этого источника» для браузера или приложения, из которого открыли APK. Вернитесь к установке.</p>
+          </details>
+        </section>
       </div>
       <div className="landing-preview" aria-label="Иллюстрация возможностей приложения, не актуальное расписание">
         <div className="preview-top"><img src="/icons/iit-shield.png" alt="" /><span>Расписание ИИТ<small>Ваш день, по порядку</small></span><span className="preview-dot" /></div>
