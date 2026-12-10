@@ -224,27 +224,43 @@ def test_four_rows_uses_first_recognized_type(tmp_path):
     assert parsed.warnings == []
 
 
-@pytest.mark.parametrize("details, expected_time, expected_room, warns", [
-    ("10:00, АУД.326/ 12:00, АУД.132", None, None, True),
-    ("10:00, АУД.326/ 10:00, АУД.132", time(10), None, True),
-    ("10:00, АУД.132/ 12:00, АУД.132", None, "132", True),
-    ("10:00, АУД.132/ 10:00, АУД.132", time(10), "132", False),
-    ("10:00, АУД.326/132", time(10), None, True),
-    ("10:00, АУД.326, 12:00, АУД.132", None, None, True),
-    ("10:00, АУД.132", time(10), "132", False),
+SUBGROUP_SUBJECTS = ("1С-предприятие", "Технологии прикладного программирования")
+
+
+@pytest.mark.parametrize("details, expected", [
+    ("10:00, АУД.326/ 12:00, АУД.132", [(time(10), "326"), (time(12), "132")]),
+    ("10:00, АУД.326/ 10:00, АУД.132", [(time(10), "326"), (time(10), "132")]),
+    ("10:00, АУД.132/ 12:00, АУД.132", [(time(10), "132"), (time(12), "132")]),
+    ("10:00, АУД.132/ 10:00, АУД.132", [(time(10), "132"), (time(10), "132")]),
+    ("10:00, АУД.326/132", [(time(10), "326"), (time(10), "132")]),
+    ("10:00, АУД.326, 12:00, АУД.132", [(time(10), "326"), (time(12), "132")]),
+    ("10:00, АУД.132", [(time(10), "132"), (time(10), "132")]),
 ])
-def test_four_rows_subgroups_do_not_guess_details(tmp_path, details, expected_time, expected_room, warns):
+def test_four_rows_subgroups_become_separate_events(tmp_path, details, expected):
     parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
         (24, "15 ЯНВАРЯ", {2: ("1С-ПРЕДПРИЯТИЕ/ ТЕХНОЛОГИИ ПРИКЛАДНОГО ПРОГРАММИРОВАНИЯ",
                               "(ЭКЗАМЕН)", "ИВАНОВ И.И./ ПЕТРОВ П.П.", details)}),
     ]), date(2025, 9, 1))
-    row, = parsed.rows
-    assert row.subject == "1С-предприятие/ технологии прикладного программирования"
-    assert row.teacher == "Иванов И.И./ Петров П.П."
-    assert row.start_time == expected_time and row.room == expected_room
-    assert len(parsed.warnings) == int(warns)
-    if warns:
-        assert parsed.warnings[0].reason == "две подгруппы в ячейке — проверьте время и аудиторию"
+    assert parsed.warnings == []
+    assert [(row.subject, row.teacher, row.start_time, row.room) for row in parsed.rows] == [
+        (SUBGROUP_SUBJECTS[0], "Иванов И.И.", *expected[0]),
+        (SUBGROUP_SUBJECTS[1], "Петров П.П.", *expected[1]),
+    ]
+    assert all(row.event_type == "exam" and row.groups == ["ПИ-301"] for row in parsed.rows)
+
+
+def test_subgroups_from_session_file_shared_by_two_groups(tmp_path):
+    """Лист «3 курс», строка 33 файла зимней сессии 2026-2027."""
+    cell = ("СОЗДАНИЕ БИЗНЕС-ПРИЛОЖЕНИЙ В СИСТЕМЕ 1С-ПРЕДПРИЯТИЕ/ ТЕХНОЛОГИИ",
+            "ПРИКЛАДНОГО ПРОГРАММИРОВАНИЯ (ЭКЗАМЕН)",
+            "БОГАТЕНКОВ Д.С., ДОЦЕНТ/ ВЕРИГИН Н.В., 10:00, АУД. 132/ 12:00")
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[(33, "16 ЯНВАРЯ", {2: cell, 3: cell})]), date(2026, 9, 1))
+    assert parsed.warnings == []
+    assert [(row.subject, row.teacher, row.start_time, row.room, row.groups) for row in parsed.rows] == [
+        ("Создание бизнес-приложений в системе 1С-предприятие", "Богатенков Д.С., Доцент", time(10), "132",
+         ["ПИ-301", "ПрИ-301"]),
+        ("Технологии прикладного программирования", "Веригин Н.В.", time(12), "132", ["ПИ-301", "ПрИ-301"]),
+    ]
 
 
 def test_subgroup_subject_with_details_on_separate_lines(tmp_path):
@@ -252,8 +268,50 @@ def test_subgroup_subject_with_details_on_separate_lines(tmp_path):
         (24, "15 ЯНВАРЯ", {2: ("БД/ SQL (ЭКЗАМЕН)", "ИВАНОВ И.И.",
                               "10:00, АУД.326", "12:00, АУД.132")}),
     ]), date(2025, 9, 1))
+    assert parsed.warnings == []
+    assert [(row.subject, row.teacher, row.start_time, row.room) for row in parsed.rows] == [
+        ("БД", "Иванов И.И.", time(10), "326"), ("SQL", "Иванов И.И.", time(12), "132"),
+    ]
+
+
+def test_one_subject_two_times_splits_by_teacher(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БАЗЫ ДАННЫХ (ЭКЗАМЕН)", "ИВАНОВ И.И./ ПЕТРОВ П.П.", "10:00/ 12:00, АУД. 132")}),
+    ]), date(2025, 9, 1))
+    assert parsed.warnings == []
+    assert [(row.subject, row.teacher, row.start_time, row.room) for row in parsed.rows] == [
+        ("Базы данных", "Иванов И.И.", time(10), "132"), ("Базы данных", "Петров П.П.", time(12), "132"),
+    ]
+
+
+@pytest.mark.parametrize("details", ["10:00, 12:00, 14:00, АУД.132", "ИВАНОВ/ ПЕТРОВ/ СИДОРОВ, 10:00, АУД. 132"])
+def test_subgroups_that_do_not_line_up_still_warn(tmp_path, details):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БД/ SQL (ЭКЗАМЕН)", details)}),
+    ]), date(2025, 9, 1))
     row, = parsed.rows
-    assert row.subject == "БД/ SQL" and row.teacher == "Иванов И.И."
-    assert row.start_time is row.room is None
-    assert len(parsed.warnings) == 1
-    assert parsed.warnings[0].reason == "две подгруппы в ячейке — проверьте время и аудиторию"
+    assert row.subject == "БД/ SQL"
+    assert [warning.reason for warning in parsed.warnings] == [
+        "две подгруппы в ячейке — проверьте время и аудиторию"]
+
+
+def test_one_subject_shared_teachers_stays_one_event(tmp_path):
+    parsed = parse_workbook(grid_bytes(tmp_path, blocks=[
+        (24, "15 ЯНВАРЯ", {2: ("БАЗЫ ДАННЫХ (ЭКЗАМЕН)", "ИВАНОВ И.И./ ПЕТРОВ П.П., 10:00, АУД. 132")}),
+    ]), date(2025, 9, 1))
+    row, = parsed.rows
+    assert row.teacher == "Иванов И.И./ Петров П.П." and row.start_time == time(10) and parsed.warnings == []
+
+
+@pytest.mark.parametrize("groups", [
+    ("ИТ1-ПИб-11", "ИТ1-БИб-11"),
+    ("ИТ-ПРИб-11", "ИТ-ПРИб-12"),
+    ("ИТ1-ПРИб-11", "ПрИ-12"),
+])
+def test_first_course_official_group_header(tmp_path, groups):
+    parsed = parse_workbook(grid_bytes(tmp_path, groups=groups, blocks=[
+        (13, "15 января", {2: ("ВЫСШАЯ МАТЕМАТИКА", "(ЭКЗАМЕН)", "ИВАНОВ И.И., 10:00, АУД. 132")}),
+    ]), date(2026, 9, 1))
+    assert not [w for w in parsed.warnings if "строка групп" in w.reason]
+    assert parsed.sheets[0].groups == list(groups)
+    assert parsed.rows[0].groups == [groups[0]]

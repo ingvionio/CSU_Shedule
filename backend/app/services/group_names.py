@@ -9,7 +9,7 @@ Level = Literal["bachelor", "master"]
 DIRECTIONS = {"пи": "ПИ", "при": "ПрИ", "би": "БИ", "ит": "ИТ"}
 MASTER_DIRECTIONS = ("МПрИ", "МИТ", "МПИ", "МБИ")
 SEPARATOR = r"[\s\-–—−]*"
-OFFICIAL_PATTERN = rf"ИТ[1-6]{SEPARATOR}(?:ПрИ|ПИ|БИ|ИТ)[бм]{SEPARATOR}[1-6][1-9]"
+OFFICIAL_PATTERN = rf"ИТ[1-6]?{SEPARATOR}(?:ПрИ|ПИ|БИ|ИТ)[бм]{SEPARATOR}[1-6][1-9]"
 LEGACY_PATTERN = rf"(?:МПрИ|МПИ|МБИ|МИТ|ПрИ|ПИ|БИ|КБ){SEPARATOR}\d{{1,3}}"
 COURSE_GROUP_TAG = re.compile(rf"\b(?:{OFFICIAL_PATTERN}|{LEGACY_PATTERN})\b", re.IGNORECASE)
 
@@ -27,10 +27,11 @@ def normalize_name(name: str) -> str:
 
 def parse_group_name(name: str) -> GroupKey | None:
     compact = re.sub(SEPARATOR, "", name).lower()
-    official = re.fullmatch(r"ит([1-6])(при|пи|би|ит)([бм])([1-6])([1-9])", compact)
+    # Цифра курса после «ИТ» необязательна: методисты пишут и «ИТ-ПрИб-11».
+    official = re.fullmatch(r"ит([1-6]?)(при|пи|би|ит)([бм])([1-6])([1-9])", compact)
     if official:
         prefix, direction, level, course, number = official.groups()
-        if prefix != course or (direction == "ит" and level == "б"):
+        if prefix not in ("", course) or (direction == "ит" and level == "б"):
             return None
         return GroupKey(DIRECTIONS[direction], "master" if level == "м" else "bachelor", int(course), int(number))
     old = re.fullmatch(r"(м?)(при|пи|би|ит)([1-6])0?([1-9])", compact)
@@ -63,8 +64,16 @@ def is_official(name: str) -> bool:
     return parse_group_name(name) is not None and normalize_name(name).startswith("ит")
 
 
+def _name_rank(name: str) -> int:
+    key = parse_group_name(name)
+    if key and name == official_name(key):
+        return 2
+    return 1 if is_official(name) else 0
+
+
 def preferred_name(current: str, incoming: str) -> str:
-    return current if is_official(current) and not is_official(incoming) else incoming
+    """Каноническое официальное имя важнее любого другого официального, а то — старого."""
+    return current if _name_rank(current) >= _name_rank(incoming) and is_official(current) else incoming
 
 
 def display_name(name: str) -> str:

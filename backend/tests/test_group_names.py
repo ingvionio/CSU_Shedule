@@ -239,3 +239,44 @@ async def test_exam_import_promotes_official_name_only_when_applied(weekly_db, m
         assert report.applied is apply
         assert group.name == ("ИТ1-ПИм-11" if apply else "МПИ 101")
         assert report.mappings[0].group_name == "ИТ1-ПИм-11 (МПИ-11)"
+
+
+@pytest.mark.parametrize("name", ["ИТ-ПрИб-12", "ИТ-ПРИб-12", "ит прИб 12", "ИТ1-ПРИБ-12", "ИТ1-ПрИб-12", "ПрИ-12", "ПРИ 102"])
+def test_first_course_bachelor_any_spelling(name):
+    assert parse_group_name(name) == ("ПрИ", "bachelor", 1, 2)
+    assert parse_group_name("ИТ-ПИм-11") == ("ПИ", "master", 1, 1)
+    assert parse_group_name("ИТ2-ПИб-11") is None
+
+
+@pytest.mark.parametrize("current,incoming,expected", [
+    ("ИТ1-ПрИб-11", "ИТ-ПРИб-11", "ИТ1-ПрИб-11"),
+    ("ИТ1-ПрИб-11", "ПрИ-11", "ИТ1-ПрИб-11"),
+    ("ИТ1-Пиб-11", "ИТ1-ПИб-11", "ИТ1-ПИб-11"),
+    ("ИТ-ПИб-11", "ИТ1-ПИб-11", "ИТ1-ПИб-11"),
+    ("ИТ1-ПИб-11", "ИТ1-ПИб-11", "ИТ1-ПИб-11"),
+    ("ПИ 101", "ИТ-ПИб-11", "ИТ-ПИб-11"),
+    ("ПИ 201", "ПИ-201", "ПИ-201"),
+])
+def test_preferred_name_keeps_canonical_official(current, incoming, expected):
+    from app.services.group_names import preferred_name
+    assert preferred_name(current, incoming) == expected
+
+
+async def test_exam_import_matches_first_course_without_renaming(weekly_db, monkeypatch):
+    from datetime import date
+    from app.services import exam_importer
+    from app.services.exam_parser import ExamRow, ParsedExams
+
+    parsed = ParsedExams(rows=[ExamRow(sheet="1 курс ПрИ", row=1, date=date(2027, 1, 15), start_time=None,
+                                     groups=["ИТ-ПРИб-12"], subject="Экзамен", teacher=None, room=None, note=None)])
+    monkeypatch.setattr(exam_importer, "parse_workbook", lambda *args: parsed)
+    async with weekly_db() as db:
+        group = Group(name="ИТ1-ПрИб-12", course=1, direction="ПрИ")
+        db.add(group)
+        await db.commit()
+        semester = await db.scalar(select(Semester))
+        report = await exam_importer.import_workbook(db, b"book", semester, "retake", "file.xlsx", "admin", apply=True)
+        await db.refresh(group)
+        assert report.warnings == [] and report.events_count == 1
+        assert group.name == "ИТ1-ПрИб-12"
+        assert report.mappings[0].group_id == group.id
