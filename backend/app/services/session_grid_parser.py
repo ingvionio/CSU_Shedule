@@ -12,6 +12,7 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.worksheet.worksheet import Worksheet
 
 from app.services.exam_parser import ExamRow, ExamSheet, ExamWarning, ParsedExams, _parts, _time, clean, original_values
+from app.services.group_names import parse_group_name
 
 _MONTHS = {name: number for number, name in enumerate(
     ("января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"), 1)}
@@ -43,13 +44,19 @@ def _teacher(value: str) -> str | None:
     return re.sub(r"[A-Za-zА-Яа-яЁё]+", word, value) or None
 
 
+def _is_group(text: str) -> bool:
+    """Старые имена («ПИ-301», «ПрИ 302») и официальные 1 курса («ИТ1-ПрИб-11», «ИТ-ПРИб-11»)."""
+    return bool(_GROUP.fullmatch(text) or parse_group_name(text))
+
+
 def _detail_text(value: object) -> str:
     if isinstance(value, datetime):
         value = value.time()
     return value.strftime("%H:%M") if isinstance(value, time) else clean(value)
 
 
-def _details(value: str, *, subgroups: bool = False) -> tuple[time | None, str | None, str | None, bool]:
+def _detail_lists(value: str) -> tuple[list[time], list[str], str]:
+    """Время и аудитории по порядку, текст преподавателей — как в ячейке."""
     times: list[time] = []
     rooms: list[str] = []
     teachers = []
@@ -82,12 +89,52 @@ def _details(value: str, *, subgroups: bool = False) -> tuple[time | None, str |
                 room_prefix = False
         if teacher_parts:
             teachers.append(item if only_teachers else "/ ".join(teacher_parts))
+    return times, rooms, ", ".join(teachers)
+
+
+def _details(value: str, *, subgroups: bool = False) -> tuple[time | None, str | None, str | None, bool]:
+    times, rooms, teachers = _detail_lists(value)
     subgroups = subgroups or "/" in value
     ambiguous_time = subgroups and len(set(times)) > 1
     ambiguous_room = subgroups and len(set(rooms)) > 1
     return (times[-1] if times and not ambiguous_time else None,
             rooms[-1] if rooms and not ambiguous_room else None,
-            _teacher(", ".join(teachers)), ambiguous_time or ambiguous_room)
+            _teacher(teachers), ambiguous_time or ambiguous_room)
+
+
+def _pick(values: list, index: int, count: int):
+    """Значение подгруппы: своё, если их столько же, сколько подгрупп, иначе общее."""
+    if len(values) == count:
+        return values[index]
+    return values[0] if len(values) == 1 else None
+
+
+def _subgroup_details(subject: str, detail_text: str, old_text: str) -> list[tuple] | None:
+    """Ячейка «А/ Б» с деталями по подгруппам → по набору на подгруппу.
+
+    Возвращает (дисциплина, преподаватель, время, аудитория, старое время, старая аудитория)
+    или None, если подгрупп нет либо детали не раскладываются однозначно.
+    """
+    subjects = [clean(part) for part in subject.split("/") if clean(part)]
+    times, rooms, teacher_text = _detail_lists(detail_text)
+    teachers = [clean(part) for part in teacher_text.split("/") if clean(part)]
+    if len(subjects) > 1:
+        count = len(subjects)
+    elif len(set(times)) > 1 or len(set(rooms)) > 1:
+        count = max(len(times), len(rooms))
+    else:
+        return None
+    if any(len(values) not in (0, 1, count) for values in (times, rooms, teachers)):
+        return None
+    old_times, old_rooms, _ = _detail_lists(old_text)
+    result = []
+    for index in range(count):
+        title = subjects[index] if len(subjects) == count else subject
+        teacher = _pick(teachers, index, count)
+        result.append((_subject(title), _teacher(teacher) if teacher else None,
+                       _pick(times, index, count), _pick(rooms, index, count),
+                       _pick(old_times, index, count), _pick(old_rooms, index, count)))
+    return result
 
 
 def _old_detail_text(cell: Cell) -> str:
@@ -137,7 +184,7 @@ def _parse_sheet(sheet: Worksheet, semester_start: date, result: ParsedExams) ->
     columns: dict[int, str] = {}
     for cells in sheet.iter_rows():
         columns = {cell.column: clean(_parts(cell)[0]) for cell in cells[1:]
-                   if _GROUP.fullmatch(clean(_parts(cell)[0]))}
+                   if _is_group(clean(_parts(cell)[0]))}
         if columns:
             group_row = cells[0].row
             break
@@ -202,22 +249,28 @@ def _parse_sheet(sheet: Worksheet, semester_start: date, result: ParsedExams) ->
                 field_cell = detail_cells[0] if detail_cells else cells[title_index]
                 detail_text = ", ".join(text for cell in detail_cells if (text := _detail_text(_parts(cell)[0])))
                 old_text = ", ".join(text for cell in detail_cells if (text := _old_detail_text(cell)))
-                start_time, room, teacher, ambiguous = _details(detail_text, subgroups="/" in subject)
-                old_time, old_room, _, old_ambiguous = _details(old_text, subgroups="/" in subject)
-                if ambiguous or old_ambiguous:
-                    result.warnings.append(ExamWarning(sheet.title, row_number, field_cell.column_letter,
-                        detail_text, "две подгруппы в ячейке — проверьте время и аудиторию"))
-                if any(len(text or "") > 200 for text in (room, old_room, teacher)):
-                    raise ValueError("аудитория или преподаватель длиннее 200 символов")
-                original = original_values({"date": day, "start_time": start_time, "room": room},
-                                           {"date": old_day, "start_time": old_time, "room": old_room})
-                key = (day, event_type, subject, teacher, start_time, room)
-                if key in events:
-                    if group not in events[key].groups:
-                        events[key].groups.append(group)
-                    continue
-                events[key] = ExamRow(sheet.title, row_number, day, start_time, [group], subject, teacher, room, None,
-                                      original=original, event_type=event_type, group_column=cells[1].column_letter)
+                variants = _subgroup_details(clean(" ".join(title_lines)), detail_text, old_text)
+                if variants is None:
+                    start_time, room, teacher, ambiguous = _details(detail_text, subgroups="/" in subject)
+                    old_time, old_room, _, old_ambiguous = _details(old_text, subgroups="/" in subject)
+                    # Подгруппы не разложились по событиям однозначно — пусть методист проверит.
+                    if ambiguous or old_ambiguous or "/" in subject:
+                        result.warnings.append(ExamWarning(sheet.title, row_number, field_cell.column_letter,
+                            detail_text, "две подгруппы в ячейке — проверьте время и аудиторию"))
+                    variants = [(subject, teacher, start_time, room, old_time, old_room)]
+                for subject, teacher, start_time, room, old_time, old_room in variants:
+                    if any(len(text or "") > 200 for text in (room, old_room, teacher)):
+                        raise ValueError("аудитория или преподаватель длиннее 200 символов")
+                    original = original_values({"date": day, "start_time": start_time, "room": room},
+                                               {"date": old_day, "start_time": old_time, "room": old_room})
+                    key = (day, event_type, subject, teacher, start_time, room)
+                    if key in events:
+                        if group not in events[key].groups:
+                            events[key].groups.append(group)
+                        continue
+                    events[key] = ExamRow(sheet.title, row_number, day, start_time, [group], subject, teacher, room,
+                                          None, original=original, event_type=event_type,
+                                          group_column=cells[1].column_letter)
             except ValueError as error:
                 result.warnings.append(ExamWarning(sheet.title, row_number, field_cell.column_letter,
                                                    str(field_cell.value or ""), f"не разобрано: {error}"))
