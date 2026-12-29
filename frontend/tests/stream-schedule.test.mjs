@@ -1,3 +1,4 @@
+import { modalFixture } from './modal-fixture.mjs'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
@@ -14,7 +15,7 @@ function load(path, mocks = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText
   const exports = {}
-  vm.runInNewContext(code, { exports, require: name => mocks[name] ?? require(name) })
+  vm.runInNewContext(code, { exports, require: name => mocks[name] ?? (name.endsWith('/Modal') ? modalFixture : require(name)) })
   return exports
 }
 
@@ -152,7 +153,7 @@ test('selected stream uses server data and renders caption, tooltip and dialog d
   assert.match(html, /title="[^"]*ИТ1-ПИб-11: ауд\. 326/)
   find(tree, node => node.type === components.WeekGrid).props.onLessonClick(shared, day)
   tree = h.render()
-  const dialog = find(tree, node => node.props.role === 'dialog')
+  const dialog = find(tree, node => node.type === modalFixture.Modal)
   html = renderToStaticMarkup(dialog)
   assert.match(html, /У групп по-разному/)
   assert.match(html, /ИТ1-ПИб-11: ауд\. 326/)

@@ -3,6 +3,8 @@ import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../A
 import { adminHelpItems } from './helpContent'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { BellRing, Plus, RefreshCw, Send, Trash2, X } from 'lucide-react'
+import { Modal, useConfirmation } from '../../Modal'
+import { MessageBody, messagePreview } from '../messages/MessageBody'
 
 import { ApiError } from '../../api/client'
 import { useAdminMessage, useAdminMessages, useDirections, useGroupSearch, useMessageMutations, useStudents } from '../../api/queries'
@@ -93,6 +95,7 @@ export function AdminMessages({ token, groups, onUnauthorized, composing, onComp
               <span className={`badge importance-${item.importance}`}>{IMPORTANCE_TITLES[item.importance]}</span>
             </div>
             <strong className="message-title">{messageTitle(item)}</strong>
+            {item.schedule_update && <p className="feedback-text clamp">{messagePreview(item)}</p>}
             {item.created_by === 'system' && <span className="badge">автоматически</span>}
             <ReadProgress item={item} />
           </button>
@@ -379,7 +382,7 @@ function MessageDetailDialog({
   const detail = useAdminMessage(token, id)
   const { remind, remove } = useMessageMutations(token)
   const [onlyPending, setOnlyPending] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const { confirm, confirmation } = useConfirmation()
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -416,16 +419,13 @@ function MessageDetailDialog({
   })
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="confirm-modal feedback-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <button className="modal-close" aria-label="Закрыть" onClick={onClose}><X size={17} /></button>
+    <Modal title={message ? messageTitle(message) : 'Рассылка'} onClose={onClose} busy={remove.isPending} size="wide">
         {detail.isLoading && <div className="state-note">Загружаем…</div>}
         {detail.isError && !isUnauthorized(detail.error) && <p className="form-error">{(detail.error as Error).message}</p>}
 
         {message && <>
-          <span className="eyebrow">{IMPORTANCE_TITLES[message.importance].toUpperCase()} · {message.target_title}</span>
-          <h2>{messageTitle(message)}</h2>
-          <p className="feedback-text feedback-original">{message.body}</p>
+          <p className="muted">{IMPORTANCE_TITLES[message.importance]} · {message.target_title}</p>
+          <MessageBody item={message} />
           <dl className="feedback-meta">
             <dt>Отправлено</dt><dd>{messageDate(message.sent_at)}{message.created_by === 'system' ? ' · автоматически' : message.created_by ? ` · ${message.created_by}` : ''}</dd>
             {message.last_reminded_at && <><dt>Напоминание</dt><dd>{messageDate(message.last_reminded_at)}</dd></>}
@@ -474,20 +474,18 @@ function MessageDetailDialog({
             </ul>
             : <div className="empty-day">{onlyPending ? 'Все прочитали.' : 'Получателей пока нет.'}</div>}
 
-          {confirmDelete
-            ? <>
-              <p>Сообщение будет удалено у всех получателей.</p>
-              <div className="admin-time-row">
-                <button className="button button-secondary" onClick={() => setConfirmDelete(false)}>Не удалять</button>
-                <button className="button button-danger" disabled={remove.isPending} onClick={() => run(async () => {
-                  await remove.mutateAsync(id)
-                  onClose()
-                })}>Удалить у всех</button>
-              </div>
-            </>
-            : <button className="quiet-link danger-action" onClick={() => setConfirmDelete(true)}><Trash2 size={14} />Удалить сообщение</button>}
+          <button className="quiet-link danger-action" disabled={remove.isPending} onClick={() => confirm({
+            title: 'Удалить сообщение?',
+            description: 'Сообщение исчезнет из списка у всех получателей.',
+            action: 'Удалить у всех',
+            destructive: true,
+            onConfirm: () => void run(async () => {
+              await remove.mutateAsync(id)
+              onClose()
+            }),
+          })}><Trash2 size={14} />Удалить сообщение</button>
         </>}
-      </div>
-    </div>
+        {confirmation}
+    </Modal>
   )
 }

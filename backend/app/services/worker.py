@@ -18,7 +18,7 @@ from app.core.db import SessionLocal
 from app.core.rate_limit import prune_quotas
 from app.models import EmailOutbox, Group, Message, PushDelivery, PushSubscription, ScheduleChange, User
 from app.schemas.message import MessageIn
-from app.services import messages, product_events
+from app.services import messages, product_events, schedule_changes
 from app.services import fcm, mailer, push
 from app.services import feedback as feedback_service
 
@@ -250,6 +250,7 @@ async def process_schedule_changes(db: AsyncSession, now: datetime) -> int:
             message = await messages.create_message(db, MessageIn(
                 title=title, body=body, importance="normal", target={"type": "group", "group_ids": [group_id]},
             ), "system", now, commit=False)
+            message.schedule_update = schedule_changes.message_details(active)
             sent += 1
         for row in rows:
             row.processed_at = now

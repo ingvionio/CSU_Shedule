@@ -1,3 +1,4 @@
+import { modalFixture, messageBodyFixture } from './modal-fixture.mjs'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
@@ -19,6 +20,8 @@ function harness() {
   } }).outputText
   const exports = {}
   vm.runInNewContext(code, { exports, require(name) {
+    if (name.endsWith('/Modal')) return modalFixture
+    if (name.endsWith('/MessageBody')) return messageBodyFixture
     if (name === 'react') return {
       useState(value) {
         const index = cursor++

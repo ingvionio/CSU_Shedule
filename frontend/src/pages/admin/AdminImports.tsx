@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, FileSpreadsheet, RefreshCw, Upload, X } from 'lucide-react'
+import { useConfirmation } from '../../Modal'
 
 import { ApiError } from '../../api/client'
 import { useImportMutations, useImports } from '../../api/queries'
@@ -68,6 +69,7 @@ function Report({ result }: { result: Result }) {
 }
 
 export function AdminImports({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
+  const { confirm, confirmation } = useConfirmation()
   const [mode, setMode] = useState<Mode>('weekly')
   const [files, setFiles] = useState<File[]>([])
   const [skipErrors, setSkipErrors] = useState(false)
@@ -103,10 +105,6 @@ export function AdminImports({ token, onUnauthorized }: { token: string; onUnaut
   }
   const run = async (dryRun: boolean) => {
     if (busy || !files.length || (!dryRun && !canUpload)) return
-    if (!dryRun && result?.kind === 'semester' && !window.confirm(
-      `Будут заменены пары групп: ${result.report.groups.map((group) => group.name).join(', ')} ` +
-      `(${result.report.lessons_replaced} пар, ${result.report.overrides_deleted} временных изменений удалится)`,
-    )) return
     setError(''); setChecked(false)
     try {
       const next: Result = mode === 'weekly'
@@ -117,6 +115,20 @@ export function AdminImports({ token, onUnauthorized }: { token: string; onUnaut
       if (failure instanceof ApiError && failure.status === 401) onUnauthorized()
       setError(failure instanceof Error ? failure.message : 'Не удалось загрузить расписание')
     }
+  }
+
+  const upload = () => {
+    if (result?.kind !== 'semester') {
+      void run(false)
+      return
+    }
+    const groups = result.report.groups.map((group) => group.name).join(', ')
+    confirm({
+      title: 'Заменить расписание семестра?',
+      description: `Группы: ${groups}. Будет заменено пар: ${result.report.lessons_replaced}. Будет удалено временных изменений: ${result.report.overrides_deleted}.`,
+      action: 'Загрузить расписание',
+      onConfirm: () => void run(false),
+    })
   }
 
   return <section className="form-screen import-screen">
@@ -151,7 +163,7 @@ export function AdminImports({ token, onUnauthorized }: { token: string; onUnaut
     {error && <div className="state-note error-note" role="alert">{error}</div>}
     <div className="import-actions">
       <button className="button button-secondary" disabled={busy || !files.length} onClick={() => void run(true)}>Проверить</button>
-      <button className="button button-primary" disabled={busy || !canUpload} onClick={() => void run(false)}><Upload size={16} />Загрузить</button>
+      <button className="button button-primary" disabled={busy || !canUpload} onClick={upload}><Upload size={16} />Загрузить</button>
     </div>
     {busy && <p className="state-note" role="status">Обрабатываем файлы…</p>}
     {!checked && files.length > 0 && !busy && !result?.report.applied && <p className="muted">Для загрузки сначала проверьте выбранные файлы.</p>}
@@ -171,5 +183,6 @@ export function AdminImports({ token, onUnauthorized }: { token: string; onUnaut
         </tr>)}</tbody>
       </table></div>}
     </div>
+    {confirmation}
   </section>
 }

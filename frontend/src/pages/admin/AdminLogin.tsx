@@ -26,7 +26,7 @@ export function AdminLogin({ onLogin }: { onLogin: (session: AdminSession) => vo
 
   return (
     <form className="screen-card selection-screen admin-login" onSubmit={submit}>
-      <div className="eyebrow">АДМИНИСТРИРОВАНИЕ</div>
+      <div className="eyebrow">Кабинет методиста</div>
       <h1>Вход для администратора</h1>
       <p className="muted">Изменения расписания сразу видят студенты.</p>
 

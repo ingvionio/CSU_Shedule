@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Modal } from './Modal'
 
 import { readCache, writeCache } from './api/cache'
 import { usePush } from './api/push'
@@ -39,41 +40,14 @@ export function PushLaunchPrompt({ signedIn, view, pushLaunch }: { signedIn: boo
 function PushPromptDialog({ busy, error, onDismiss, onAllow }: {
   busy: boolean; error: string; onDismiss: () => void; onAllow: () => Promise<void>
 }) {
-  const dialog = useRef<HTMLElement>(null)
   const allow = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    allow.current?.focus()
-    return () => { document.body.style.overflow = previousOverflow; previous?.focus() }
-  }, [])
-
-  return <div className="modal-backdrop">
-    <section ref={dialog} className="confirm-modal" role="dialog" aria-modal="true" tabIndex={-1}
-      aria-labelledby="push-prompt-title" aria-describedby="push-prompt-description"
-      onKeyDown={(event) => {
-        event.stopPropagation()
-        if (event.key === 'Escape' && !busy) onDismiss()
-        if (event.key === 'Tab') {
-          const buttons = Array.from(dialog.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
-          const first = buttons[0], last = buttons[buttons.length - 1]
-          if (!first) { event.preventDefault(); dialog.current?.focus(); return }
-          if (event.shiftKey && (document.activeElement === first || !buttons.includes(document.activeElement as HTMLButtonElement))) {
-            event.preventDefault(); last.focus()
-          } else if (!event.shiftKey && (document.activeElement === last || !buttons.includes(document.activeElement as HTMLButtonElement))) {
-            event.preventDefault(); first.focus()
-          }
-        }
-      }}>
-      <h2 id="push-prompt-title">Включить уведомления?</h2>
-      <p id="push-prompt-description">Сообщим о новых сообщениях от института и изменениях расписания.</p>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <button ref={allow} className="button button-primary full" disabled={busy} onClick={onAllow}>
+  return <Modal title="Включить уведомления?" description="Вы будете получать сообщения от института и уведомления об изменениях расписания."
+    size="compact" busy={busy} initialFocus={allow} closeOnBackdrop={false} onClose={onDismiss} actions={<>
+      <button className="button button-secondary" disabled={busy} onClick={onDismiss}>Не сейчас</button>
+      <button ref={allow} className="button button-primary" disabled={busy} onClick={onAllow}>
         {busy ? 'Подключаем…' : 'Разрешить'}
       </button>
-      <button className="button button-secondary full" disabled={busy} onClick={onDismiss}>Не сейчас</button>
-    </section>
-  </div>
+    </>}>
+    {error && <p className="form-error" role="alert">{error}</p>}
+  </Modal>
 }

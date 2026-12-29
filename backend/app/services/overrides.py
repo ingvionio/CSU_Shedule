@@ -104,9 +104,7 @@ async def create_overrides(
             previous = await session.scalar(select(LessonOverride).where(
                 LessonOverride.lesson_id == lesson.id, LessonOverride.date == data.date))
             if previous is not None:
-                await schedule_changes.record(session, group_id=previous.group_id, source="override", ref_id=previous.id,
-                                        action="removed", day=previous.date,
-                                        text=schedule_changes.override_text(previous, removed=True))
+                await schedule_changes.record_override(session, previous, removed=True)
             await session.execute(
                 delete(LessonOverride).where(LessonOverride.lesson_id == lesson.id, LessonOverride.date == data.date)
             )
@@ -130,8 +128,7 @@ async def create_overrides(
         raise
 
     for item in sorted(created, key=lambda item: item.group_id):
-        await schedule_changes.record(session, group_id=item.group_id, source="override", ref_id=item.id,
-                                action="created", day=item.date, text=schedule_changes.override_text(item))
+        await schedule_changes.record_override(session, item)
     await session.commit()
     return batch_id, created
 
@@ -146,8 +143,7 @@ async def delete_override(session: AsyncSession, override_id: int, whole_batch: 
         LessonOverride.batch_id == override.batch_id if whole_batch else LessonOverride.id == override.id
     )
     for item in await session.scalars(select(LessonOverride).where(condition).order_by(LessonOverride.group_id)):
-        await schedule_changes.record(session, group_id=item.group_id, source="override", ref_id=item.id,
-                                action="removed", day=item.date, text=schedule_changes.override_text(item, removed=True))
+        await schedule_changes.record_override(session, item, removed=True)
     deleted = (await session.execute(delete(LessonOverride).where(condition))).rowcount
     await session.commit()
     return deleted

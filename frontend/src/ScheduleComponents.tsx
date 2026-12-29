@@ -372,7 +372,7 @@ export function WeekGrid({
         <EventDetails lesson={lesson} groupName={groupName} />
         {STATUS_LABELS[lesson.status] && <em>{STATUS_LABELS[lesson.status]}</em>}
         {lesson.note_key && notedKeys?.has(lesson.note_key) && <small className="private-note-mark">Моя заметка</small>}
-        {homeworkCounts?.has(`${day.date}:${lesson.id}`) && <small className="lesson-homework-badge">Домашка · {homeworkCounts.get(`${day.date}:${lesson.id}`)}</small>}
+        {homeworkCounts?.has(`${day.date}:${lesson.id}`) && <small className="lesson-homework-badge">Задания · {homeworkCounts.get(`${day.date}:${lesson.id}`)}</small>}
       </div>
     )
   }

@@ -2,6 +2,7 @@ import { ContextHelp } from '../../ContextHelp'
 import { adminHelpItems } from './helpContent'
 import { useEffect, useState } from 'react'
 import { UserPlus, X } from 'lucide-react'
+import { useConfirmation } from '../../Modal'
 
 import { useHomeworkEditorMutations, useHomeworkEditors, useStudents } from '../../api/queries'
 import { ApiError } from '../../api/client'
@@ -17,6 +18,7 @@ export function AdminHomeworkEditors({ token, groups, groupId, onGroupChange, on
   const editors = useHomeworkEditors(token, groupId)
   const students = useStudents(token, { group_id: groupId ?? undefined }, groupId !== null)
   const mutations = useHomeworkEditorMutations(token, groupId ?? 0)
+  const { confirm, confirmation } = useConfirmation()
   const [selected, setSelected] = useState('')
   const [notice, setNotice] = useState('')
   const group = groups.find((item) => item.id === groupId)
@@ -80,14 +82,20 @@ export function AdminHomeworkEditors({ token, groups, groupId, onGroupChange, on
             <strong>{editor.full_name} · №{editor.user_id}</strong>
             {editor.is_primary && <small>Основной редактор</small>}
           </span>
-          <button className="icon-button outlined danger-action" disabled={busy} aria-label={`Отозвать права: ${editor.full_name}`} onClick={() => {
-            if (!window.confirm(`Отозвать права редактора у «${editor.full_name}»? Этот пользователь потеряет доступ к редактированию заданий группы.`)) return
-            setNotice('')
-            mutations.assign.reset()
-            mutations.remove.mutate(editor.user_id, { onSuccess: () => setNotice('Права редактора отозваны.') })
-          }}><X size={16} /></button>
+          <button className="icon-button outlined danger-action" disabled={busy} aria-label={`Отозвать права: ${editor.full_name}`} onClick={() => confirm({
+            title: 'Отозвать права редактора?',
+            description: `«${editor.full_name}» больше не сможет редактировать задания группы.`,
+            action: 'Отозвать права',
+            destructive: true,
+            onConfirm: () => {
+              setNotice('')
+              mutations.assign.reset()
+              mutations.remove.mutate(editor.user_id, { onSuccess: () => setNotice('Права редактора отозваны.') })
+            },
+          })}><X size={16} /></button>
         </div>
       ))}</div>
     </>}
+    {confirmation}
   </section>
 }

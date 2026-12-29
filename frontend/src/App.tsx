@@ -80,6 +80,7 @@ export function App() {
   const [adminGroupId, setAdminGroupId] = useState<number | null>(null)
   const [weekNumber, setWeekNumber] = useState<number | null>(null)
   const [selectedDay, setSelectedDay] = useState(0)
+  const requestedScheduleDate = useRef<string | null>(null)
   const followCurrentWeek = useRef(true)
   const [now, setNow] = useState(() => new Date())
   const [menuOpen, setMenuOpen] = useState(false)
@@ -310,6 +311,7 @@ export function App() {
 
   const handleMoodleLogin = (session: StudentSession) => {
     setSessionError('')
+    requestedScheduleDate.current = null
     setGroupId(session.profile.group_id)
     if (session.profile.group_id) {
       setGroupId(session.profile.group_id)
@@ -347,10 +349,33 @@ export function App() {
   const todayIndex = days.findIndex((day) => day.is_today)
   // Обновление ответа из кеша тоже может изменить сегодняшний день.
   useEffect(() => {
+    if (requestedScheduleDate.current !== null) {
+      const index = days.findIndex((day) => day.date === requestedScheduleDate.current)
+      if (index >= 0) setSelectedDay(index)
+      return
+    }
     if (todayIndex >= 0) setSelectedDay(todayIndex)
   }, [week?.number, todayIndex])
 
+  const openScheduleDate = async (date: string) => {
+    if (groupId === null) return
+    const data = schedule.data?.days.some((day) => day.date === date)
+      ? schedule.data
+      : await api.scheduleAtDate(groupId, date)
+    const index = data.days.findIndex((day) => day.date === date)
+    if (index < 0) throw new Error('Для этой даты нет расписания.')
+    requestedScheduleDate.current = date
+    if (data !== schedule.data) {
+      queryClient.setQueryData(['schedule', groupId, data.week.number], data)
+    }
+    if (data.week.number !== weekNumber) setWeekNumber(data.week.number)
+    followCurrentWeek.current = false
+    setSelectedDay(index)
+    setView('day')
+  }
+
   const goToToday = () => {
+    requestedScheduleDate.current = null
     followCurrentWeek.current = true
     if (currentWeek.data) setWeekNumber(currentWeek.data.number)
     if (todayIndex >= 0) setSelectedDay(todayIndex)
@@ -377,6 +402,7 @@ export function App() {
       // Группу авторизованного студента менять нельзя — она строго зафиксирована из Moodle
       return
     }
+    requestedScheduleDate.current = null
     setGroupId(group.id)
     writeSelectedGroup(group.id)
     setWeekNumber(currentWeek.data?.number ?? null)
@@ -386,6 +412,7 @@ export function App() {
   const moveWeek = (delta: number) => {
     const target = delta > 0 ? week?.next : week?.prev
     if (target == null) return
+    requestedScheduleDate.current = null
     followCurrentWeek.current = false
     setSlideDirection(delta > 0 ? 'next' : 'prev')
     setWeekNumber(target)
@@ -457,7 +484,7 @@ export function App() {
       <div className={`app-shell ${view === 'landing' ? 'landing-shell' : ''}${adminView ? ' admin-shell' : ''}`} hidden={view === 'map' && !needsLogin}>
         <Header
           title={
-            view === 'landing' ? 'Расписание ИИТ' : view === 'help' ? 'Помощь' : view === 'group'
+            view === 'landing' ? 'Приложение ИИТ' : view === 'help' ? 'Помощь' : view === 'group'
               ? studentSession
                 ? 'Профиль студента'
                 : 'Выберите группу'
@@ -495,7 +522,7 @@ export function App() {
         />
         {menuOpen && (
           <div className="role-switch-menu" ref={menuRef}>
-            <span>МЕНЮ</span>
+            <span>Меню</span>
             {studentSession && (
               <div className="menu-profile">
                 <strong>{studentSession.profile.full_name}</strong>
@@ -533,7 +560,7 @@ export function App() {
               {view === 'group' && (
                 studentSession ? (
                   <section className="screen-card selection-screen">
-                    <div className="eyebrow">МОЙ ПРОФИЛЬ</div>
+                    <div className="eyebrow">Мой профиль</div>
                     <h1>Профиль студента</h1>
                     <p className="muted">Данные синхронизированы с платформой Moodle ЧелГУ.</p>
 
@@ -573,7 +600,7 @@ export function App() {
                   </section>
                 ) : (
                   <section className="screen-card selection-screen">
-                    <div className="eyebrow">ПЕРВЫЙ ШАГ</div>
+                    <div className="eyebrow">Первый шаг</div>
                     <h1>Выберите свою группу</h1>
                     <p className="muted">Группа сохранится на этом устройстве.</p>
 
@@ -643,7 +670,7 @@ export function App() {
 
               {view === 'messages' && (
                 <StudentMessages requestedId={requestedMessage} onRequestHandled={clearRequestedMessage}
-                  onOpenFeedback={() => nav('feedback', 'mine')} />
+                  onOpenFeedback={() => nav('feedback', 'mine')} onOpenDate={groupId === null ? undefined : openScheduleDate} />
               )}
 
               {view === 'session' && <SessionSchedule groupName={studentSession?.profile.group_name ?? undefined} />}
@@ -752,7 +779,10 @@ export function App() {
                                 aria-current={day.is_today ? 'date' : undefined}
                                 aria-pressed={selectedDay === index}
                                 onClick={() => {
-                                  if (!ignoreDateClick.current) setSelectedDay(index)
+                                  if (!ignoreDateClick.current) {
+                                    requestedScheduleDate.current = null
+                                    setSelectedDay(index)
+                                  }
                                 }}
                               >
                                 <span>{day.is_today ? 'Сегодня' : WEEKDAY_SHORT[index]}</span>
@@ -777,7 +807,7 @@ export function App() {
                                     <>
                                       {homeworkCounts.has(`${day.date}:${lesson.id}`) && (
                                         <span className="lesson-homework-badge">
-                                          Домашка · {homeworkCounts.get(`${day.date}:${lesson.id}`)}
+                                          Задания · {homeworkCounts.get(`${day.date}:${lesson.id}`)}
                                         </span>
                                       )}
                                       {lesson.note_key && notesByKey.get(lesson.note_key) && (

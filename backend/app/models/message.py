@@ -20,6 +20,7 @@ class Message(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)
+    schedule_update: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     importance: Mapped[str] = mapped_column(String(8), default="normal")
     # {"type": "all" | "course" | "direction" | "group" | "students", "courses": [...], ...}
     target: Mapped[dict] = mapped_column(JSON)

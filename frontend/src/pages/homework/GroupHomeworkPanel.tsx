@@ -45,7 +45,7 @@ export function GroupHomeworkPanel({ groupId, weekStart, weekEnd, days, selected
       })
       setTitle(''); setBody(''); setLessonId(''); setDueDate(''); setExpanded(false)
     } catch (reason) {
-      setError(reason instanceof ApiError ? reason.message : 'Не удалось сохранить домашку')
+      setError(reason instanceof ApiError ? reason.message : 'Не удалось сохранить задание')
     }
   }
 
@@ -59,16 +59,15 @@ export function GroupHomeworkPanel({ groupId, weekStart, weekEnd, days, selected
 
   if (groupId === null || !sameGroup) return null
   if (homework.isError && !homework.data) return <div className="state-note error-note"><span>{homework.error.message}</span><button className="button button-secondary" onClick={() => homework.refetch()}>Повторить</button></div>
-  if (!homework.data) return <div className="state-note">Загружаем домашку…</div>
+  if (!homework.data) return <div className="state-note">Загружаем задания…</div>
   const items = homework.data.items
 
   return <section className="screen-card homework-panel">
     <div className="homework-heading">
       <div>
-        <span className="eyebrow">ГРУППОВАЯ ДОМАШКА</span>
         <h2>Задания на эту неделю</h2>
         <p className="muted">Общие записи группы. Отметка выполнения видна только вам.</p>
-        <ContextHelp ids={['homework', 'notes']} label="Домашка и личные заметки" />
+        <ContextHelp ids={['homework', 'notes']} label="Задания и личные заметки" />
       </div>
       {homework.data.can_edit && <button className="button button-secondary" onClick={() => setExpanded((value) => !value)}>
         <Plus size={16} />{expanded ? 'Закрыть' : 'Добавить'}
@@ -106,6 +105,6 @@ export function GroupHomeworkPanel({ groupId, weekStart, weekEnd, days, selected
         </div>
       </article>)}
     </div>}
-    {homework.data.can_edit && <div className="homework-editor-note"><RotateCcw size={14} /> Вы редактор домашки этой группы. Все изменения сохраняются в истории.</div>}
+    {homework.data.can_edit && <div className="homework-editor-note"><RotateCcw size={14} /> Вы можете редактировать задания этой группы. Изменения сохраняются в истории.</div>}
   </section>
 }

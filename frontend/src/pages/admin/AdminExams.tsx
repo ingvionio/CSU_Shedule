@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { ChevronDown, FileSpreadsheet, Upload, X } from 'lucide-react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { ChevronDown, FileSpreadsheet, Upload } from 'lucide-react'
+import { Modal, useConfirmation } from '../../Modal'
 import { ApiError } from '../../api/client'
 import { useAdminExams, useExamImports, useExamMutations, useGroupSearch } from '../../api/queries'
 import type { ExamEvent, ExamImportReport, ExamInput, ExamKind, ExamType, Group } from '../../api/types'
@@ -22,6 +23,8 @@ export function ExamForm({ event, groups, busy, defaultDate, onSave, onClose, on
     note: event?.note ?? null, group_ids: event?.groups.map(group => group.id) ?? [],
   }))
   const [error, setError] = useState('')
+  const formId = useId()
+  const { confirm, confirmation } = useConfirmation()
   const [groupQuery, setGroupQuery] = useState('')
   const groupSearch = useGroupSearch(groupQuery)
   const visibleGroups = groupQuery.trim() ? groupSearch.data ?? [] : groups
@@ -34,18 +37,21 @@ export function ExamForm({ event, groups, busy, defaultDate, onSave, onClose, on
     e.preventDefault()
     void perform(() => onSave(form))
   }
-  return <div className="modal-backdrop">
-    <form className="confirm-modal exam-dialog" role="dialog" aria-modal="true" aria-labelledby="exam-dialog-title"
-      onSubmit={e => void submit(e)} onKeyDown={(event) => {
-        if (event.key === 'Escape' && !busy) onClose()
-      }}>
-      <div className="exam-dialog-heading">
-        <h2 id="exam-dialog-title">{event ? 'Изменить событие' : 'Добавить событие'}</h2>
-        <button type="button" className="icon-button" aria-label="Закрыть" disabled={busy} onClick={onClose} autoFocus>
-          <X size={20} aria-hidden="true" />
-        </button>
-      </div>
-      <div className="exam-dialog-content">
+  return <Modal title={event ? 'Изменить событие' : 'Добавить событие'} size="wide" onClose={onClose}
+    busy={busy} closeOnBackdrop={false} actions={<>
+      {event && onDelete && <button type="button" className="button button-secondary danger-action" disabled={busy} onClick={() => confirm({
+        title: 'Удалить событие?',
+        description: 'Студенты больше не увидят это событие в расписании.',
+        action: 'Удалить событие',
+        destructive: true,
+        onConfirm: () => void perform(onDelete),
+      })}>Удалить</button>}
+      {event && onToggleCancel && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void perform(onToggleCancel)}>
+        {event.cancelled ? 'Вернуть' : 'Отменить событие'}
+      </button>}
+      <button form={formId} type="submit" className="button button-primary" disabled={busy || !form.group_ids.length}>Сохранить</button>
+    </>}>
+    <form id={formId} onSubmit={submit}>
       {event && <p className="exam-dialog-origin">
         {event.source === 'manual' ? 'Добавлено вручную' : `Загрузка № ${event.import_id}`}
         {event.original?.date && ` · Прежняя дата: ${examDateLabel(event.original.date)}`}
@@ -77,18 +83,9 @@ export function ExamForm({ event, groups, busy, defaultDate, onSave, onClose, on
         </fieldset>
       </fieldset>
       {error && <p className="error-note" role="alert">{error}</p>}
-      </div>
-      <div className="exam-actions exam-dialog-actions">
-        <button type="submit" className="button button-primary" disabled={busy || !form.group_ids.length}>Сохранить</button>
-        {event && onToggleCancel && <button type="button" className="button button-secondary" disabled={busy} onClick={() => void perform(onToggleCancel)}>
-          {event.cancelled ? 'Вернуть' : 'Отменить событие'}
-        </button>}
-        {event && onDelete && <button type="button" className="button button-secondary danger-action" disabled={busy} onClick={() => {
-          if (window.confirm('Удалить событие? Студенты больше не увидят его в расписании.')) void perform(onDelete)
-        }}>Удалить</button>}
-      </div>
     </form>
-  </div>
+    {confirmation}
+  </Modal>
 }
 
 function ImportReport({ report }: { report: ExamImportReport }) {

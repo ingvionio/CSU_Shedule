@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -109,6 +109,7 @@ async def current_week(db: AsyncSession = Depends(get_db)) -> CurrentWeekOut:
 async def group_schedule(
     group_id: int,
     week: int | None = Query(default=None, ge=1, description="Номер недели; без него -- текущая"),
+    day: date | None = Query(default=None, description="Дата для открытия нужной недели"),
     # Старые клиенты (APK 1.1.1) не умеют события без времени и падают на них —
     # экзамены получают только клиенты, которые явно об этом просят.
     events: bool = Query(default=False, description="Включить события сессии и пересдач"),
@@ -118,12 +119,20 @@ async def group_schedule(
         semester = await schedule_service.active_semester(db)
         group = await schedule_service.get_group(db, group_id)
         today = _today()
-        week_number = week or weeks_service.current_week_number(
-            semester, today, await weeks_service.last_available_week(db, semester)
-        )
+        if day is not None:
+            last_week = await weeks_service.last_available_week(db, semester)
+            week_number = weeks_service.week_number_for_date(semester, day, last_week)
+            if week_number is None:
+                raise HTTPException(status_code=404, detail="Эта дата вне текущего семестра.")
+        else:
+            week_number = week or weeks_service.current_week_number(
+                semester, today, await weeks_service.last_available_week(db, semester)
+            )
         info, days = await schedule_service.build_week_schedule(
             db, group, semester, week_number, today, include_exams=events
         )
+        if day is not None and not any(item["date"] == day for item in days):
+            raise HTTPException(status_code=404, detail="Для этой даты нет расписания.")
     except schedule_service.ScheduleError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
 

@@ -115,6 +115,23 @@ async def test_worker_sorts_limits_and_upload_title(db):
     assert (await db.scalars(select(Message).order_by(Message.id.desc()))).first().title == "Опубликовано расписание сессии"
 
 
+async def test_worker_sorts_structured_changes_by_date_and_start_time(db):
+    group_id = (await groups(db))[0].id
+    for day, slot, start in [(DAY, 3, "12:30"), (DAY + timedelta(days=1), 1, "09:00"), (DAY, 2, "10:40")]:
+        await schedule_changes.record(
+            db, group_id=group_id, source="override", action="created", day=day, text=f"Пара {slot}", now=NOW,
+            detail=schedule_changes.ChangeEntry(kind="added", subject="Дискретная математика", slot=slot, start_time=start),
+        )
+    await db.commit()
+    await worker.process_schedule_changes(db, NOW + timedelta(minutes=3))
+    message = (await db.scalars(select(Message))).one()
+    payload = message.schedule_update
+    assert payload["version"] == 1
+    assert [group["date"] for group in payload["days"]] == [DAY.isoformat(), (DAY + timedelta(days=1)).isoformat()]
+    assert [entry["slot"] for entry in payload["days"][0]["entries"]] == [2, 3]
+    assert "Пара 3" in message.body
+
+
 async def test_worker_commit_failure_rolls_back_message_push_and_marks(db, monkeypatch):
     user = User(full_name="Студент", group_id=(await groups(db))[0].id, device_key_hash="rollback-device")
     db.add(user); await db.flush()
@@ -174,6 +191,15 @@ async def test_override_texts_stream_and_undo(db, kind, suffix):
     assert len(await rows(db)) == 2
     assert all(row.text.endswith(suffix) for row in await rows(db))
     assert all(row.text.startswith("16 ноября (пн), ") for row in await rows(db))
+    payload = (await rows(db))[0].detail
+    expected_kind = {"cancel": "cancelled", "move": "moved", "replace": "changed", "add": "added"}
+    assert payload["kind"] == expected_kind[kind]
+    fields = {field["label"]: (field["before"], field["after"]) for field in payload["fields"]}
+    if kind == "replace":
+        assert fields["Аудитория"] == (None, "305")
+    if kind == "move":
+        assert fields["Дата"] == ("16 ноября (пн)", "17 ноября (вт)")
+        assert fields["Время"][0] != fields["Время"][1]
     await overrides.delete_override(db, created[0].id, True)
     assert len(await rows(db)) == 4
     assert all("изменение отменено, пара по обычному расписанию" in row.text for row in (await rows(db))[2:])
@@ -207,6 +233,9 @@ async def test_exam_create_patch_cancel_restore_delete_and_old_groups(db):
     assert (await rows(db))[-3].text.endswith("отменена")
     assert (await rows(db))[-2].text.endswith("восстановлена")
     assert (await rows(db))[-1].text.endswith("удалена")
+    assert [row.detail["kind"] for row in await rows(db)] == ["added", "moved", "moved", "cancelled", "restored", "removed"]
+    fields = {field["label"]: (field["before"], field["after"]) for field in (await rows(db))[1].detail["fields"]}
+    assert fields["Аудитория"] == ("132", "132а")
 
 
 @pytest.mark.parametrize("direction,number,pending", [("МПИ", 11, False), ("МПИ", 12, True), ("МПИ", 13, True), ("ПИ", 12, False)])

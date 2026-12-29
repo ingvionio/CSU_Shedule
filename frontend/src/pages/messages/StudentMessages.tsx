@@ -1,13 +1,15 @@
 import { ContextHelp } from '../../ContextHelp'
 import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../ArchiveControls'
 import { useEffect, useState } from 'react'
-import { BellOff, CheckCircle2, MessageSquareText, RefreshCw, UserRound, X } from 'lucide-react'
+import { BellOff, CheckCircle2, MessageSquareText, RefreshCw, UserRound } from 'lucide-react'
 
+import { Modal } from '../../Modal'
 import { usePush, type PushState } from '../../api/push'
 import { useInbox, useInboxMutations } from '../../api/queries'
 import { useStudentSession } from '../../api/student'
 import type { InboxMessage } from '../../types'
 import { IMPORTANCE_TITLES, messageDate, messageTitle } from './labels'
+import { MessageBody, messagePreview } from './MessageBody'
 
 type StudentMessagesProps = {
   /** Сообщение, которое нужно открыть сразу (нажали на push-уведомление). */
@@ -16,9 +18,10 @@ type StudentMessagesProps = {
   onRequestHandled: () => void
   /** Переход к ответам на обращения из сообщения со ссылкой `feedback/mine`. */
   onOpenFeedback: () => void
+  onOpenDate?: (date: string) => Promise<void>
 }
 
-export function StudentMessages({ requestedId, onRequestHandled, onOpenFeedback }: StudentMessagesProps) {
+export function StudentMessages({ requestedId, onRequestHandled, onOpenFeedback, onOpenDate }: StudentMessagesProps) {
   const session = useStudentSession()
   const inbox = useInbox(session !== null)
   const [openId, setOpenId] = useState<number | null>(requestedId)
@@ -74,7 +77,7 @@ export function StudentMessages({ requestedId, onRequestHandled, onOpenFeedback 
               <MessageBadge item={item} />
             </div>
             <strong className="message-title">{messageTitle(item)}</strong>
-            <p className="feedback-text clamp">{item.body}</p>
+            <p className="feedback-text clamp">{messagePreview(item)}</p>
           </button>
           <ArchiveAction compact archived={archived} busy={archive.isPending}
             onClick={() => archive.mutate({ id: item.id, archived: !archived })} />
@@ -82,7 +85,7 @@ export function StudentMessages({ requestedId, onRequestHandled, onOpenFeedback 
         ))}
       </div>
 
-      {opened && <MessageDialog item={opened} onClose={() => setOpenId(null)} onOpenFeedback={onOpenFeedback} />}
+      {opened && <MessageDialog item={opened} onClose={() => setOpenId(null)} onOpenFeedback={onOpenFeedback} onOpenDate={onOpenDate} />}
     </section>
   )
 }
@@ -123,9 +126,12 @@ function MessageBadge({ item }: { item: InboxMessage }) {
   return null
 }
 
-function MessageDialog({ item, onClose, onOpenFeedback }: { item: InboxMessage; onClose: () => void; onOpenFeedback: () => void }) {
+function MessageDialog({ item, onClose, onOpenFeedback, onOpenDate }: {
+  item: InboxMessage; onClose: () => void; onOpenFeedback: () => void; onOpenDate?: (date: string) => Promise<void>
+}) {
   const { open, acknowledge } = useInboxMutations()
   const [error, setError] = useState('')
+  const [openingSchedule, setOpeningSchedule] = useState(false)
 
   // Открытие сообщения — это и есть «прочитано».
   useEffect(() => {
@@ -141,14 +147,23 @@ function MessageDialog({ item, onClose, onOpenFeedback }: { item: InboxMessage; 
     }
   }
 
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="confirm-modal feedback-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-        <button className="modal-close" aria-label="Закрыть" onClick={onClose}><X size={17} /></button>
-        <span className="eyebrow">{IMPORTANCE_TITLES[item.importance].toUpperCase()} · {messageDate(item.sent_at)}</span>
-        <h2>{messageTitle(item)}</h2>
-        <p className="feedback-text">{item.body}</p>
+  const openDate = async (date: string) => {
+    if (!onOpenDate || openingSchedule) return
+    setError('')
+    setOpeningSchedule(true)
+    try {
+      await onOpenDate(date)
+    } catch (reason) {
+      setError((reason as Error).message)
+    } finally {
+      setOpeningSchedule(false)
+    }
+  }
 
+  return (
+      <Modal title={messageTitle(item)} onClose={onClose} busy={openingSchedule}>
+        <p className="muted">{IMPORTANCE_TITLES[item.importance]} · <time dateTime={item.sent_at}>{messageDate(item.sent_at)}</time></p>
+        <MessageBody item={item} onOpenDate={onOpenDate ? openDate : undefined} />
         {item.requires_ack && (item.acknowledged_at
           ? <p className="success-note"><CheckCircle2 size={16} />Вы подтвердили {messageDate(item.acknowledged_at)}</p>
           : <button className="button button-primary full" disabled={acknowledge.isPending} onClick={confirm}>
@@ -160,7 +175,6 @@ function MessageDialog({ item, onClose, onOpenFeedback }: { item: InboxMessage; 
           </button>
         )}
         {error && <p className="form-error" role="alert">{error}</p>}
-      </div>
-    </div>
+      </Modal>
   )
 }

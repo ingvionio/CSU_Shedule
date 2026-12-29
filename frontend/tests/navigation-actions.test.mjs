@@ -1,3 +1,4 @@
+import { modalFixture } from './modal-fixture.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
@@ -19,6 +20,7 @@ function load(relative, reactOverrides = {}, modules = {}) {
   vm.runInNewContext(code, { exports, setTimeout: () => 0, clearTimeout: () => {}, require: name => {
     if (Object.hasOwn(modules, name)) return modules[name]
     if (name === '../../ArchiveControls') return { useArchive: () => ({}), ArchiveToggle: () => null, ArchiveAction: () => null, ArchiveResult: () => null }
+    if (name.endsWith('/Modal')) return modalFixture
     if (name === 'react') return { ...require(name), useState: value => [value, () => {}], ...reactOverrides }
     if (name.startsWith('.')) {
       const tsFile = new URL(`${name}.ts`, file)
@@ -201,7 +203,7 @@ test('certificate history has a badge and the admin card has status and reply co
   }, modules)
   const admin = renderToStaticMarkup(AdminFeedback({ token: '', certificates: true, onUnauthorized() {} }))
   assert.match(admin, /<h1>Заказы справок<\/h1>/)
-  assert.match(admin, /ЗАКАЗ СПРАВКИ/)
+  assert.match(admin, /Заказ справки/)
   assert.doesNotMatch(admin, /№17/)
   assert.match(admin, /<dd>Иванов Иван<\/dd>/)
   assert.match(admin, /<dd>ПИ 201<\/dd>/)

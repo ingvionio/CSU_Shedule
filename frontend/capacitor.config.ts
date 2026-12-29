@@ -14,7 +14,7 @@ if (testVersion && (!key || !/^0\.0\.0\+[0-9a-f]{24}$/.test(testVersion))) {
 
 const config: CapacitorConfig = {
   appId: 'ru.csu.schedule',
-  appName: 'Расписание ИИТ',
+  appName: 'Приложение ИИТ',
   webDir: 'dist-android',
   server: {
     androidScheme: 'https',

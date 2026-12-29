@@ -185,8 +185,8 @@ try {
     await button(dialog, 'Вернуть').click()
     await manual.getByText('Изменено', exact).waitFor()
     await openEdit()
-    page.once('dialog', notice => notice.accept())
     await button(dialog, 'Удалить').click()
+    await button(page.getByRole('dialog', { name: 'Удалить событие?' }), 'Удалить событие').click()
     await calendarDay(page, 10, 0).waitFor()
     assert.equal(await manual.count(), 0)
 

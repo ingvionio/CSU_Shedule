@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import ValidationError
 
 from app.api.v1.me import current_student
 from app.core.db import get_db
@@ -21,6 +22,7 @@ from app.schemas.message import (
     PushStatsOut,
     RecipientStatusOut,
     RemindOut,
+    ScheduleUpdate,
     StudentOut,
 )
 from app.services import messages as messages_service
@@ -32,6 +34,15 @@ admin_router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
 def _raise(error: messages_service.MessageError) -> HTTPException:
     return HTTPException(error.status_code, str(error))
+
+
+def _schedule_update(message: Message) -> ScheduleUpdate | None:
+    if message.schedule_update is None:
+        return None
+    try:
+        return ScheduleUpdate.model_validate(message.schedule_update)
+    except ValidationError:
+        return None
 
 
 def _inbox_out(recipient: MessageRecipient) -> InboxMessageOut:
@@ -48,6 +59,7 @@ def _inbox_out(recipient: MessageRecipient) -> InboxMessageOut:
         is_unread=messages_service.is_unread(message, recipient),
         archived=recipient.archived,
         link=message.link,
+        schedule_update=_schedule_update(message),
     )
 
 
@@ -69,6 +81,7 @@ async def _admin_out(
         read_count=read,
         acknowledged_count=acknowledged,
         archived=message.archived,
+        schedule_update=_schedule_update(message),
         push=push if push is not None else (await messages_service.push_stats(db, [message.id]))[message.id],
     )
 

@@ -23,7 +23,7 @@ export function AndroidDownload() {
   return (
     <main className="android-download">
       <img src="/icons/iit-shield.png" alt="" width={48} height={48} />
-      <h1>Расписание ИИТ для Android</h1>
+      <h1>Приложение ИИТ для Android</h1>
       <p>Загрузка начнётся автоматически. Если она не началась, скачайте APK вручную.</p>
       <a className="button button-primary" href={ANDROID_APK_URL} download ref={downloadLink}>
         Скачать APK <Download size={16} aria-hidden="true" />

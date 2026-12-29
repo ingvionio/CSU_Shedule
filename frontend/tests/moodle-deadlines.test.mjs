@@ -1,3 +1,4 @@
+import { modalFixture } from './modal-fixture.mjs'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
@@ -14,7 +15,7 @@ function load(path, mocks = {}, globals = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText
   const exports = {}
-  vm.runInNewContext(code, { exports, require: name => mocks[name] ?? require(name), ...globals })
+  vm.runInNewContext(code, { exports, require: name => mocks[name] ?? (name.endsWith('/Modal') ? modalFixture : require(name)), ...globals })
   return exports
 }
 function nodes(tree) {
@@ -66,34 +67,13 @@ test('list escapes text and only provides a link when url is present', () => {
   assert.match(output, /target="_blank" rel="noopener noreferrer"/)
 })
 
-test('dialog closes by Escape and close button, traps focus and restores it', () => {
-  const effects = []
-  const focused = []
-  const previous = { focus() { focused.push('previous') } }
-  const document = { activeElement: previous, body: { style: { overflow: 'auto' } } }
-  const ui = load('../src/MoodleDeadlines.tsx', {
-    './ScheduleComponents': components,
-    'react-dom': { createPortal: node => node },
-    react: { ...React, useEffect: fn => effects.push(fn), useRef: () => ({ current: { focus() { focused.push('close') } } }) },
-  }, { document })
-  let closed = 0
-  const tree = ui.DeadlineDialog({ date: day.date, items, onClose: () => { closed++ } })
-  const dialog = nodes(tree).find(node => node.props?.role === 'dialog')
-  assert.equal(dialog.props['aria-modal'], 'true')
-  assert.match(renderToStaticMarkup(tree), /Дедлайны/)
-  const cleanup = effects[0]()
-  assert.equal(document.body.style.overflow, 'hidden')
-  nodes(dialog).find(node => node.props?.['aria-label'] === 'Закрыть').props.onClick()
-  dialog.props.onKeyDown({ key: 'Escape' })
-  assert.equal(closed, 2)
-  const first = { focus() { focused.push('first') } }, last = { focus() { focused.push('last') } }
-  document.activeElement = last
-  dialog.props.onKeyDown({ key: 'Tab', shiftKey: false, preventDefault() {},
-    currentTarget: { querySelectorAll: () => [first, last] } })
-  assert.equal(focused.at(-1), 'first')
-  cleanup()
-  assert.equal(document.body.style.overflow, 'auto')
-  assert.equal(focused.at(-1), 'previous')
+test('deadline dialog passes its title, date and close action to the shared modal', () => {
+  const close = () => {}
+  const tree = deadlineUI.DeadlineDialog({ date: day.date, items, onClose: close })
+  assert.equal(tree.type, modalFixture.Modal)
+  assert.equal(tree.props.title, 'Дедлайны')
+  assert.equal(tree.props.onClose, close)
+  assert.match(renderToStaticMarkup(tree), /Информатика/)
 })
 
 test('student week opens and closes deadline dialog from the header', () => {

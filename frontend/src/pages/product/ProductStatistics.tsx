@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Modal } from '../../Modal'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { BarChart3, CalendarDays, ChevronDown, ChevronLeft, LogOut, Search, Users } from 'lucide-react'
 
@@ -137,31 +138,14 @@ function Shell({ token, onLogout }: { token: string; onLogout: () => void }) {
   )
 }
 
-/* --- Период: кнопка с выпадающим списком, как в обычных CRM --- */
-
 function PeriodPicker({ period, onChange }: { period: Period; onChange: (period: Period) => void }) {
   const [open, setOpen] = useState(false)
   const [start, setStart] = useState(period.start)
   const [end, setEnd] = useState(period.end)
-  const box = useRef<HTMLDivElement>(null)
   const error = periodError(start, end)
   const label = period.preset === 'custom'
     ? `${formatDay(period.start)} — ${formatDay(period.end)}`
     : PRESETS.find((preset) => preset.id === period.preset)?.label
-
-  useEffect(() => {
-    if (!open) return
-    setStart(period.start)
-    setEnd(period.end)
-    const onDown = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) setOpen(false) }
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
-    document.addEventListener('pointerdown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open, period.start, period.end])
 
   const apply = (event: FormEvent) => {
     event.preventDefault()
@@ -171,28 +155,31 @@ function PeriodPicker({ period, onChange }: { period: Period; onChange: (period:
   }
 
   return (
-    <div className="pl-period" ref={box}>
-      <button className="pl-button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+    <div className="pl-period">
+      <button className="pl-button" aria-expanded={open} aria-haspopup="dialog" onClick={() => {
+        setStart(period.start)
+        setEnd(period.end)
+        setOpen(true)
+      }}>
         <CalendarDays size={15} />{label}<ChevronDown size={15} />
       </button>
       {open && (
-        <div className="pl-popover" role="dialog" aria-label="Период">
-          <ul>
+        <Modal title="Период статистики" onClose={() => setOpen(false)}>
+          <div className="pl-period-options">
             {PRESETS.map((preset) => (
-              <li key={preset.id}>
-                <button className={period.preset === preset.id ? 'active' : ''}
-                  onClick={() => { onChange(presetPeriod(preset.id)); setOpen(false) }}>{preset.label}</button>
-              </li>
+              <button key={preset.id} className={`choice ${period.preset === preset.id ? 'selected' : ''}`}
+                aria-pressed={period.preset === preset.id}
+                onClick={() => { onChange(presetPeriod(preset.id)); setOpen(false) }}>{preset.label}</button>
             ))}
-          </ul>
-          <form onSubmit={apply}>
-            <span className="pl-popover-title">Свой период</span>
-            <label className="pl-field">С<input className="pl-input" type="date" value={start} max={todayLocal()} onChange={(event) => setStart(event.target.value)} /></label>
-            <label className="pl-field">По<input className="pl-input" type="date" value={end} max={todayLocal()} onChange={(event) => setEnd(event.target.value)} /></label>
-            {error && <span className="pl-error">{error}</span>}
-            <button className="pl-button pl-button-primary" disabled={Boolean(error)}>Применить</button>
+          </div>
+          <form className="pl-period-form" onSubmit={apply}>
+            <h3>Свой период</h3>
+            <label className="admin-field">Дата начала<input className="text-field" type="date" value={start} max={todayLocal()} onChange={(event) => setStart(event.target.value)} /></label>
+            <label className="admin-field">Дата окончания<input className="text-field" type="date" value={end} max={todayLocal()} onChange={(event) => setEnd(event.target.value)} /></label>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="button button-primary" disabled={Boolean(error)}>Применить</button>
           </form>
-        </div>
+        </Modal>
       )}
     </div>
   )

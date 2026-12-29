@@ -1,7 +1,8 @@
 import { ContextHelp } from '../../ContextHelp'
 import { adminHelpItems } from './helpContent'
 import { useEffect, useState } from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Modal, useConfirmation } from '../../Modal'
 
 import { api, ApiError } from '../../api/client'
 import { useCatalog, useExamMutations, useGroupSearch, useLessonTypes, useOverrideMutations, useStreamSchedule } from '../../api/queries'
@@ -90,6 +91,7 @@ export function AdminSchedule({
   const catalog = useCatalog(token)
   const { create, remove } = useOverrideMutations(token)
   const busy = create.isPending || remove.isPending
+  const { confirm, confirmation } = useConfirmation()
   const examMutations = useExamMutations(token)
   const examBusy = examMutations.patch.isPending || examMutations.cancel.isPending || examMutations.remove.isPending
   const [editingExam, setEditingExam] = useState<ExamEvent | null>(null)
@@ -249,22 +251,29 @@ export function AdminSchedule({
     }
   }
 
-  const revert = async (lesson: Lesson) => {
-    if (!lesson.change || !('override_id' in lesson.change)) return
-    const target = targetMode === 'stream' ? ' для потока' : ''
-    const consequence = lesson.status === 'added'
-      ? 'Добавленное занятие исчезнет из расписания.'
-      : 'Расписание вернётся к исходному варианту.'
-    const question = `Отменить изменение занятия «${lesson.subject}»${target}? ${consequence}`
-    if (!window.confirm(question)) return
+  const revert = async (overrideId: number) => {
     setError('')
     try {
-      const result = await remove.mutateAsync({ id: lesson.change.override_id, batch: targetMode === 'stream' })
+      const result = await remove.mutateAsync({ id: overrideId, batch: targetMode === 'stream' })
       setNotice(`Изменение отменено${result.deleted > 1 ? ` для ${result.deleted} пар потока` : ''}.`)
       closeDialog()
     } catch (reason) {
       handleError(reason)
     }
+  }
+
+  const confirmRevert = (lesson: Lesson) => {
+    if (!lesson.change || !('override_id' in lesson.change)) return
+    const id = lesson.change.override_id
+    confirm({
+      title: targetMode === 'stream' ? 'Отменить изменение для потока?' : 'Отменить изменение?',
+      description: lesson.status === 'added'
+        ? `Занятие «${lesson.subject}» исчезнет из расписания.`
+        : `Занятие «${lesson.subject}» вернётся в исходное расписание.`,
+      action: 'Отменить изменение',
+      destructive: true,
+      onConfirm: () => void revert(id),
+    })
   }
 
   const customTimeInvalid = timeChoice === 'custom' && (!customStart || !customEnd || customEnd <= customStart)
@@ -406,15 +415,7 @@ export function AdminSchedule({
       </>}
 
       {selectedCell && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) closeDialog()
-        }}>
-          <section className="confirm-modal admin-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-dialog-title">
-            <button className="modal-close" aria-label="Закрыть" onClick={closeDialog}><X size={18} /></button>
-            <span className="eyebrow">{targetLabel}</span>
-            <h2 id="admin-dialog-title">
-              {action ? ACTION_TITLES[action] : 'Изменить пару'}
-            </h2>
+        <Modal title={action ? ACTION_TITLES[action] : 'Изменить пару'} description={targetLabel} onClose={closeDialog} busy={busy}>
 
             {selectedLesson && (
               <div className="admin-selected-lesson">
@@ -433,7 +434,7 @@ export function AdminSchedule({
             {selectedLesson && !action && (
               <>
                 {selectedLesson.change && (
-                  <button className="button button-secondary danger-action full" disabled={busy} onClick={() => revert(selectedLesson)}>
+                  <button className="button button-secondary danger-action full" disabled={busy} onClick={() => confirmRevert(selectedLesson)}>
                     {targetMode === 'stream' ? 'Отменить изменение для потока' : 'Отменить изменение'}
                   </button>
                 )}
@@ -542,8 +543,8 @@ export function AdminSchedule({
               </>
             )}
 
-          </section>
-        </div>
+          {confirmation}
+        </Modal>
       )}
     </section>
   )

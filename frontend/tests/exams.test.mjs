@@ -1,3 +1,4 @@
+import { modalFixture } from './modal-fixture.mjs'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
@@ -14,7 +15,7 @@ function load(path, mocks = {}, globals = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText
   const exports = {}
-  vm.runInNewContext(code, { exports, URL, require: name => mocks[name] ?? require(name), ...globals })
+  vm.runInNewContext(code, { exports, URL, require: name => mocks[name] ?? (name.endsWith('/Modal') ? modalFixture : require(name)), ...globals })
   return exports
 }
 function find(node, predicate) {
@@ -191,7 +192,7 @@ test('admin form saves event type and preview shows sheet groups and academic ye
   }
   const mutation = { isPending: false, mutateAsync: async () => {} }
   const { AdminExams } = load('../src/pages/admin/AdminExams.tsx', {
-    react: { ...React, useEffect() {}, useState: initial => state.hooks.useState(initial) },
+    react: { ...React, useId: () => 'exam-form', useEffect() {}, useState: initial => state.hooks.useState(initial) },
     '../../api/client': { ApiError: class extends Error {} }, './AdminExamCard': cards, ...calendarMocks,
     '../../api/queries': { useGroupSearch: () => ({}), useAdminExams: () => ({ data: [] }), useExamImports: () => ({ data: [] }),
       useExamMutations: () => ({ create: mutation, upload: { ...mutation, mutateAsync: async () => report } }) },

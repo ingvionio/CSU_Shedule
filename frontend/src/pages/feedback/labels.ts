@@ -29,8 +29,8 @@ export const STATUS_TITLES: Record<FeedbackStatus, string> = {
 /** Как в заявке учебной части. */
 export const DELIVERY_OPTIONS: { value: CertificateDelivery; label: string }[] = [
   { value: 'pickup', label: 'Заберу лично в учебной части' },
-  { value: 'scan', label: 'Требуется скан на эл.почту' },
-  { value: 'post', label: 'Отправить почтой РФ' },
+  { value: 'scan', label: 'Получить скан по электронной почте' },
+  { value: 'post', label: 'Получить по Почте России' },
 ]
 
 export const DELIVERY_TITLES = Object.fromEntries(

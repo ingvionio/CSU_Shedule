@@ -1,3 +1,4 @@
+import { modalFixture } from './modal-fixture.mjs'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
@@ -11,7 +12,7 @@ function load(path, mocks, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8')
   vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
-  } }).outputText, { exports, require: name => mocks[name] ?? require(name), ...globals })
+  } }).outputText, { exports, require: name => mocks[name] ?? (name.endsWith('/Modal') ? modalFixture : require(name)), ...globals })
   return exports
 }
 

@@ -276,6 +276,20 @@ export type StudentTokenResponse = TokenResponse & { profile: StudentProfile }
 
 export type Importance = 'low' | 'normal' | 'high'
 
+export type ScheduleChangeEntry = {
+  kind: 'added' | 'cancelled' | 'moved' | 'changed' | 'restored' | 'removed' | 'uploaded'
+  subject: string | null
+  slot: number | null
+  start_time: string | null
+  description: string | null
+  fields: { label: string; before: string | null; after: string | null }[]
+}
+
+export type ScheduleUpdate = {
+  version: 1
+  days: { date: string | null; entries: ScheduleChangeEntry[] }[]
+}
+
 export type InboxMessage = {
   archived?: boolean
   id: number
@@ -291,6 +305,7 @@ export type InboxMessage = {
   is_unread: boolean
   /** Куда ведёт сообщение: `feedback/mine` — ответ на обращение. */
   link?: string | null
+  schedule_update?: ScheduleUpdate | null
 }
 
 export type Inbox = {
@@ -321,6 +336,7 @@ export type AdminMessage = {
   id: number
   title: string
   body: string
+  schedule_update?: ScheduleUpdate | null
   importance: Importance
   target: MessageTarget
   /** Адресация словами: «Курс 1», «Поток ПИ». */

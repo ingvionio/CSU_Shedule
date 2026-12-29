@@ -125,7 +125,7 @@ function FeedbackForm({ profile, onShowMine }: { profile: StudentProfile; onShow
 
   return (
     <form className="screen-card selection-screen feedback-form" onSubmit={submit}>
-      <div className="eyebrow">ОБРАТНАЯ СВЯЗЬ</div>
+      <div className="eyebrow">Обратная связь</div>
       <h1>Задать вопрос</h1>
       <p className="muted">Напишите методисту, в деканат или нам, разработчикам приложения.</p>
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -36,6 +36,31 @@ class MessageIn(BaseModel):
     target: TargetIn
 
 
+class ChangedField(BaseModel):
+    label: str
+    before: str | None
+    after: str | None
+
+
+class ChangeEntry(BaseModel):
+    kind: Literal["added", "cancelled", "moved", "changed", "restored", "removed", "uploaded"]
+    subject: str | None = None
+    slot: int | None = None
+    start_time: str | None = None
+    description: str | None = None
+    fields: list[ChangedField] = Field(default_factory=list)
+
+
+class ChangeDay(BaseModel):
+    date: date | None
+    entries: list[ChangeEntry]
+
+
+class ScheduleUpdate(BaseModel):
+    version: Literal[1] = 1
+    days: list[ChangeDay]
+
+
 class InboxMessageOut(BaseModel):
     archived: bool = False
     id: int
@@ -50,6 +75,7 @@ class InboxMessageOut(BaseModel):
     is_unread: bool
     # Куда перейти из сообщения: `feedback/mine` — к ответам на обращения.
     link: str | None = None
+    schedule_update: ScheduleUpdate | None = None
 
 
 class InboxOut(BaseModel):
@@ -80,6 +106,7 @@ class AdminMessageOut(BaseModel):
     read_count: int
     acknowledged_count: int
     push: PushStatsOut
+    schedule_update: ScheduleUpdate | None = None
 
 
 class RecipientStatusOut(BaseModel):

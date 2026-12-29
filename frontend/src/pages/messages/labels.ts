@@ -7,9 +7,9 @@ export const IMPORTANCE_TITLES: Record<Importance, string> = {
 }
 
 export const IMPORTANCE_HINTS: Record<Importance, string> = {
-  low: 'Без push-уведомления и напоминаний, просто появится в разделе.',
-  normal: 'Push-уведомление, подтверждение не нужно.',
-  high: 'Push-уведомление и кнопка «Ознакомлен» — видно, кто подтвердил.',
+  low: 'Сообщение появится в приложении без уведомления на устройстве.',
+  normal: 'Студенты получат уведомление на устройстве. Подтверждение не требуется.',
+  high: 'Студенты получат уведомление и смогут подтвердить прочтение кнопкой «Ознакомлен».',
 }
 
 export const TARGET_TITLES: Record<MessageTargetType, string> = {

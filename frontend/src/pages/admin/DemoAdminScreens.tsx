@@ -8,7 +8,8 @@
  */
 
 import { useState } from 'react'
-import { CalendarDays, Check, ChevronDown, ChevronRight, FileSpreadsheet, Upload, X } from 'lucide-react'
+import { CalendarDays, Check, ChevronDown, ChevronRight, FileSpreadsheet, Upload } from 'lucide-react'
+import { Modal } from '../../Modal'
 
 type AdminView = 'admin' | 'change' | 'preview' | 'excel'
 
@@ -142,27 +143,14 @@ export function DemoAdminScreens() {
       <button className="button button-secondary full" disabled>Скачать расписание курса</button>
     </section>}
 
-    {confirmPublish && <div
-      className="modal-backdrop"
-      role="presentation"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirmPublish(false) }}
-    >
-      <section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-        <button className="modal-close" aria-label="Закрыть" onClick={() => setConfirmPublish(false)}>
-          <X size={18} />
-        </button>
-        <div className="modal-icon"><Check size={22} /></div>
-        <span className="eyebrow">ПУБЛИКАЦИЯ ИЗМЕНЕНИЯ</span>
-        <h2 id="confirm-title">Опубликовать изменение?</h2>
-        <p>Обновлённое расписание группы {group} станет доступно студентам.</p>
+    {confirmPublish && <Modal title="Опубликовать изменение?" size="compact"
+      description={`Обновлённое расписание группы ${group} станет доступно студентам.`}
+      onClose={() => setConfirmPublish(false)} actions={<>
+        <button className="button button-secondary" onClick={() => setConfirmPublish(false)}>Вернуться к проверке</button>
         <button
-          className="button button-primary full"
+          className="button button-primary"
           onClick={() => { setPublished(true); setConfirmPublish(false) }}
         >Опубликовать</button>
-        <button className="quiet-link centered" onClick={() => setConfirmPublish(false)}>
-          Вернуться к проверке
-        </button>
-      </section>
-    </div>}
+      </>} />}
   </>
 }

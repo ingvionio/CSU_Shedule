@@ -55,7 +55,7 @@ export default defineConfig(({ command, mode }) => {
         injectRegister: false,
         includeAssets: ['icons/*.png'],
         manifest: {
-          name: 'Расписание ИИТ ЧелГУ',
+          name: 'Приложение ИИТ',
           short_name: 'ИИТ',
           description: 'Расписание ИИТ, задания группы, личные заметки и сообщения',
           lang: 'ru',

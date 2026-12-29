@@ -7,6 +7,7 @@ from datetime import date
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from os import environ
 from pathlib import Path
+import sys
 from urllib.parse import parse_qs, urlsplit
 import json
 from itertools import groupby
@@ -14,6 +15,7 @@ from itertools import groupby
 DIST = Path(__file__).resolve().parents[1] / 'dist'
 ACTIVE_DIST = Path(environ['SMOKE_PREVIOUS_DIST']).resolve() if environ.get('SMOKE_PREVIOUS_DIST') else DIST
 WORKER_REVISION = 0
+AUDIT = environ.get('SMOKE_AUDIT') == '1'
 GROUP = {'id': 1, 'name': 'ТЕСТ ПИ 101', 'course': 1, 'direction': 'ПИ', 'level': 'bachelor'}
 PROFILE = {'id': 1, 'full_name': 'Тестовый студент', 'group_id': 1, 'group_name': GROUP['name'], 'moodle_username': 'fixture'}
 WEEK = {'number': 11, 'parity': 'odd', 'start_date': '2026-11-09', 'end_date': '2026-11-14', 'is_current': True, 'prev': 10, 'next': 12}
@@ -74,6 +76,55 @@ EXAMS.extend([
 ])
 INITIAL_EXAM = dict(EXAMS[0])
 INITIAL_MESSAGE = dict(MESSAGE)
+AUDIT_SUBJECT = 'Стратегия развития цифровых продуктов и проектирование образовательных сервисов'
+
+
+def audit_entry(kind, slot, start_time, fields):
+    return {'kind': kind, 'subject': AUDIT_SUBJECT, 'slot': slot, 'start_time': start_time,
+            'description': None, 'fields': [{'label': label, 'before': before, 'after': after}
+                                           for label, before, after in fields]}
+
+
+def audit_message(message_id, title, body, days=None):
+    result = {**INITIAL_MESSAGE, 'id': message_id, 'title': title, 'body': body, 'importance': 'normal',
+              'read_at': STAMP, 'is_unread': False, 'requires_ack': False}
+    if days:
+        result['schedule_update'] = {'version': 1, 'days': [{'date': day, 'entries': entries} for day, entries in days]}
+    return result
+
+
+ROOM_CHANGE = [('Аудитория', 'А-13', 'А-11')]
+AUDIT_MESSAGES = [
+    audit_message(13, 'Изменение расписания · одна пара', f'9 ноября (пн), 2 пара — {AUDIT_SUBJECT}: изменения: ауд. А-13 → А-11',
+                  [(DATE, [audit_entry('changed', 2, '10:40', ROOM_CHANGE)])]),
+    audit_message(14, 'Изменение расписания · несколько пар',
+                  '\n'.join(f'9 ноября (пн), {slot} пара — {AUDIT_SUBJECT}: {summary}' for slot, summary in
+                            [(7, 'изменения: ауд. А-13 → А-11'), (8, 'изменения: ауд. А-13 → А-11'), (6, 'дополнительная пара')])
+                  + '\n10 ноября (вт), 2 пара — занятие перенесено; 3 пара — отменена.',
+                  [(DATE, [audit_entry('added', 6, '17:30', [('Аудитория', None, 'А-11')]),
+                           audit_entry('changed', 7, '19:10', ROOM_CHANGE), audit_entry('changed', 8, '20:50', ROOM_CHANGE)]),
+                   ('2026-11-10', [audit_entry('moved', 2, '10:40', [('Время', '10:40–12:10', '14:10–15:40'),
+                                                                     ('Преподаватель', 'А. А. Тестов', 'Н. Н. Примерова')]),
+                                   audit_entry('cancelled', 3, '12:30', [])])]),
+    audit_message(15, 'Обновление приложения',
+                  'Вышла новая версия «Приложения ИИТ». На главной странице нажмите «Обновить для Android», откройте скачанный файл и выберите «Обновить».'
+                  '\n\n' + '\n\n'.join(f'{index}. Синтетический абзац для проверки длинных сообщений. '
+                                          'В письме могут быть инструкции, даты и пояснения для студентов.' for index in range(1, 13))),
+    audit_message(16, 'Старое уведомление', f'9 ноября (пн), 2 пара — {AUDIT_SUBJECT}: изменения: ауд. А-13 → А-11\n'
+                  f'9 ноября (пн), 3 пара — {AUDIT_SUBJECT}: отменена'),
+    {**audit_message(17, 'Уведомление нового типа', 'Текст уведомления сохраняется и доступен для чтения.'),
+     'schedule_update': {'version': 2, 'days': []}},
+    audit_message(18, 'Памятка перед учебной практикой', 'Сообщение методиста для студентов первого курса.'
+                  '\n\n' + '\n\n'.join(f'{index}. Синтетический абзац памятки. Уточните место практики и проверьте, '
+                                          'что руководитель получил документы.' for index in range(1, 13))),
+]
+
+if AUDIT:
+    QUESTION['replies'] = [{'id': 8, 'author_kind': 'staff', 'author_title': 'Методист',
+                            'text': 'Уточните даты практики. Памятка во вложении.', 'created_at': STAMP,
+                            'attachments': [{'id': 1, 'filename': 'Памятка по практике.pdf',
+                                             'content_type': 'application/pdf', 'size': 12000}]}]
+
 ADMIN_MESSAGE = {**MESSAGE, 'target': {'type': 'group', 'group_ids': [1]}, 'target_title': GROUP['name'],
                  'created_by': 'Методист', 'last_reminded_at': None, 'recipients_total': 1, 'read_count': 1,
                  'acknowledged_count': 0, 'push': {'configured': False, 'total': 0, 'sent': 0, 'pending': 0, 'failed': 0}}
@@ -132,7 +183,15 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; "
                          "frame-src https://map.csu.ru; object-src 'none'; base-uri 'self'; form-action 'self'")
         self.send_header('Cache-Control', 'no-store')
+        if AUDIT and self.headers.get('Origin') == 'https://localhost':
+            self.send_header('Access-Control-Allow-Origin', 'https://localhost')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'authorization, content-type, x-client-platform, x-app-version')
         super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.end_headers()
 
     def do_GET(self):
         url = urlsplit(self.path)
@@ -160,11 +219,11 @@ class Handler(SimpleHTTPRequestHandler):
             '/weeks/current': {**WEEK, 'group_ids': [1], 'semester': {'id': 1, 'title': 'Тестовый семестр', 'total_weeks': 18}},
             '/groups/1/schedule': SCHEDULE, '/admin/stream-schedule': SCHEDULE,
             '/me': {**PROFILE, 'unread_count': int(MESSAGE['is_unread'])},
-            '/me/messages': {'unread_count': int(MESSAGE['is_unread']), 'messages': [MESSAGE]},
+            '/me/messages': {'unread_count': int(MESSAGE['is_unread']), 'messages': [MESSAGE, *(AUDIT_MESSAGES if AUDIT else [])]},
             '/me/session-schedule': session_schedule(),
             '/me/deadlines': DEADLINES,
             '/me/homework': {'can_edit': False, 'items': [HOMEWORK]}, '/me/notes': NOTES,
-            '/push/config': {'public_key': None, 'fcm': False}, '/feedback/mine': FEEDBACK,
+            '/push/config': {'public_key': None, 'fcm': False}, '/feedback/mine': [*FEEDBACK, QUESTION] if AUDIT else FEEDBACK,
             '/lesson-types': [LESSON['type']], '/directions': [],
             '/admin/catalog': {'subjects': [LESSON['subject']], 'teachers': [LESSON['teacher']], 'rooms': [LESSON['room']]},
             '/admin/exams': EXAMS, '/admin/exams/imports': [], '/admin/imports': [],
@@ -191,6 +250,12 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/me/messages/12':
             MESSAGE['read_at'] = '2026-11-09T10:00:00Z'
             return self.respond(MESSAGE)
+        if AUDIT:
+            for item in AUDIT_MESSAGES:
+                if path == f"/me/messages/{item['id']}":
+                    return self.respond(item)
+            if path == '/admin/groups/1/editors':
+                return self.respond([{'user_id': 1, 'full_name': PROFILE['full_name'], 'is_primary': True}])
         self.respond(payloads.get(path, {'detail': 'Unknown fixture endpoint'}), 200 if path in payloads else 404)
 
     def do_PUT(self):
@@ -256,6 +321,11 @@ class Handler(SimpleHTTPRequestHandler):
         if path == '/admin/exams/1/cancel':
             EXAMS[0]['cancelled'] = True
             return self.respond(EXAMS[0])
+        if AUDIT and path == '/admin/imports/semester':
+            return self.respond({'file_name': 'Синтетическое расписание.xlsx', 'groups': [{'name': GROUP['name'], 'lessons_count': 17}],
+                                 'errors': [], 'warnings': [], 'lessons_replaced': 15, 'overrides_deleted': 3,
+                                 'homework_affected': 0, 'homework_rebound': 0, 'homework_unbound': 0, 'groups_created': 0,
+                                 'lessons_created': 17, 'semester_title': 'Тестовый семестр', 'applied': False, 'import_id': None})
         if path == '/me/homework/1/complete':
             HOMEWORK['completed_by_me'] = 'completed=true' in self.path
             return self.respond(HOMEWORK)
@@ -271,9 +341,17 @@ class Handler(SimpleHTTPRequestHandler):
             return self.respond({'id': 1, 'kind_title': 'Разработчики'})
         self.respond({'detail': 'Это демонстрационный режим. Изменение данных здесь недоступно.'}, 400)
 
+class FixtureServer(ThreadingHTTPServer):
+    request_queue_size = 128
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exception(), (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            super().handle_error(request, client_address)
+
+
 if __name__ == '__main__':
     port = int(environ.get('SMOKE_PORT', 4175))
     host = environ.get('SMOKE_HOST', '127.0.0.1')
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = FixtureServer((host, port), Handler)
     print(f'Mock UI only: http://{host}:{port}/ — fixture / fixture', flush=True)
     server.serve_forever()

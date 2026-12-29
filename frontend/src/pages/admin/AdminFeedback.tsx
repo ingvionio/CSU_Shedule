@@ -3,6 +3,7 @@ import { ArchiveAction, ArchiveResult, ArchiveToggle, useArchive } from '../../A
 import { adminHelpItems } from './helpContent'
 import { useEffect, useRef, useState } from 'react'
 import { Paperclip, RefreshCw, Send, X } from 'lucide-react'
+import { Modal } from '../../Modal'
 
 import { ApiError, api } from '../../api/client'
 import { useAdminFeedback, useFeedbackFolders, useFeedbackMutations, useFeedbackRecipients } from '../../api/queries'
@@ -205,11 +206,7 @@ function FeedbackDialog({
   )
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="confirm-modal feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="feedback-dialog-title" onClick={(event) => event.stopPropagation()}>
-        <button className="modal-close" aria-label="Закрыть" onClick={onClose}><X size={17} /></button>
-        <span className="eyebrow" id="feedback-dialog-title">{isCertificate ? 'ЗАКАЗ СПРАВКИ' : 'ОБРАЩЕНИЕ'}</span>
-
+    <Modal title={isCertificate ? 'Заказ справки' : 'Обращение'} onClose={onClose} busy={busy} size="wide">
         <dl className="feedback-meta">
           <dt>Группа</dt><dd>{item.group_name ?? '—'}</dd>
           <dt>{isCertificate ? 'ФИО' : 'Автор'}</dt><dd>{item.author_name ?? 'Аноним'}</dd>
@@ -305,9 +302,10 @@ function FeedbackDialog({
         </div>
 
         <label className="admin-field">
-          <span>Заметка для своих (студент не видит)</span>
-          <textarea className="text-field text-area" rows={2} maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} />
+          <span>Внутренняя заметка</span>
+          <textarea className="text-field text-area" aria-describedby="feedback-admin-note-hint" rows={2} maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
+        <p className="feedback-hint" id="feedback-admin-note-hint">Заметку видят только сотрудники.</p>
         {note !== (item.admin_note ?? '') && (
           <button
             className="button button-secondary full"
@@ -318,8 +316,7 @@ function FeedbackDialog({
 
         {notice && <p className="success-note">{notice}</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
-      </div>
-    </div>
+    </Modal>
   )
 }
 
